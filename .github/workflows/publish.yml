@@ -92,17 +92,13 @@ jobs:
         with:
           deno-version: "v2.9.10"
 
-      # 4. Install dependencies using Bun
-      - name: Install Dependencies
-        run: bun install
-
-      # 5. Run unit tests - if any fail, the release is aborted
+      # 4. Run unit tests - if any fail, the release is aborted
       # Integration tests (gip.integration.test.js) are excluded here because
       # GitHub Actions runners do not have IPv6 connectivity.
       - name: Run Test Suite
         run: bun test gip.test.js cli.test.js
 
-      # 5b. Node.js and Deno smoke gates: a failure here aborts the release
+      # 4b. Node.js and Deno smoke gates: a failure here aborts the release
       # before anything is published, just like the Bun test suite above.
       - name: Node.js Smoke Test
         run: |
@@ -114,7 +110,7 @@ jobs:
           deno run --allow-net cli.mjs --version
           deno run --allow-net scripts/smoke.mjs
 
-      # 5c. Trim CHANGELOG.md to the header plus the section for the version
+      # 4c. Trim CHANGELOG.md to the header plus the section for the version
       # being published. The repo file keeps full history; only this trimmed
       # copy (runner-only, never committed back) goes into the tarball.
       # Fails the release when the version has no CHANGELOG section yet.
