@@ -1,44 +1,91 @@
 #!/usr/bin/env node
-':' //; command -v node >/dev/null 2>&1 && exec node "$0" "$@"; command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; command -v deno >/dev/null 2>&1 && exec deno run "$0" "$@"; echo "Error: Please install node, bun, or deno" >&2; exit 1
+':' //; command -v node >/dev/null 2>&1 && exec node "$0" "$@"; command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; command -v deno >/dev/null 2>&1 && exec deno run --allow-net "$0" "$@"; echo "Error: Please install node, bun, or deno" >&2; exit 1
 
 import process from "node:process";
 import gip from "./module.mjs";
 import packageJson from "./package.json" with { type: "json" };
 
+function printUsage(stream = process.stdout) {
+  stream.write(`Usage: gip [options]
+
+Options:
+  --ensure, -e <n>              Matching responses required before returning (default: 3)
+  --type, -t <ipv4|ipv6|automatic>
+                                IP version to retrieve (default: automatic)
+  --timeout <ms>                Global timeout in milliseconds (default: 10000)
+  --services, -s <url...>       Service URLs to add (or the only ones with --only-custom-services)
+  --only-custom-services        Use only the services passed via --services
+  --exclude <domain...>         Skip services whose domain matches (subdomains included)
+  --no-cache, --nocache, -n     Append a cache-busting parameter to every request
+  --version, -v                 Print version and exit
+  --help, -h                    Print this help and exit
+`);
+}
+
+function fail(message) {
+  console.error(`Error: ${message}`);
+  printUsage(process.stderr);
+  process.exit(1);
+}
+
 function parseArguments(args) {
   const options = {
     services: [],
+    exclude: [],
+  };
+
+  const collectValues = (flagName, fromIndex) => {
+    const collected = [];
+    let idx = fromIndex;
+    while (idx + 1 < args.length && !args[idx + 1].startsWith("-")) {
+      collected.push(args[++idx]);
+    }
+    if (collected.length === 0) fail(`${flagName} requires at least one value`);
+    return { collected, lastIndex: idx };
   };
 
   for (let i = 0; i < args.length; i++) {
-    if ((args[i] === "--ensure" || args[i] === "-e") && i + 1 < args.length) {
-      const parsed = Number(args[i + 1]);
-      if (Number.isNaN(parsed)) {
-        console.error(`Error: Invalid value for ensure flag: '${args[i + 1]}'`);
-        process.exit(1);
+    if (args[i] === "--help" || args[i] === "-h") {
+      printUsage();
+      process.exit(0);
+    } else if (args[i] === "--ensure" || args[i] === "-e") {
+      if (i + 1 >= args.length) fail("--ensure requires a value");
+      const parsed = Number(args[++i]);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        fail(`Invalid value for --ensure: '${args[i]}'. Expected a positive integer.`);
       }
       options.ensure = parsed;
-      i++; // Skip the next argument since it's the value for --ensure
     } else if (args[i] === "--services" || args[i] === "-s") {
-      // Collect all URLs until the next argument or end of input
-      while (i + 1 < args.length && !args[i + 1].startsWith("-")) {
-        options.services.push(args[i + 1]);
-        i++; // Move to the next URL
-      }
-    } else if ((args[i] === "--type" || args[i] === "-t") && i + 1 < args.length) {
-      const typeArg = args[i + 1].toLowerCase();
+      const { collected, lastIndex } = collectValues("--services", i);
+      options.services.push(...collected);
+      i = lastIndex;
+    } else if (args[i] === "--only-custom-services") {
+      options.onlyCustomServices = true;
+    } else if (args[i] === "--exclude") {
+      const { collected, lastIndex } = collectValues("--exclude", i);
+      options.exclude.push(...collected);
+      i = lastIndex;
+    } else if (args[i] === "--type" || args[i] === "-t") {
+      if (i + 1 >= args.length) fail("--type requires a value");
+      const typeArg = args[++i].toLowerCase();
       if (!["ipv4", "ipv6", "automatic"].includes(typeArg)) {
-        console.error(`Error: Invalid value for type flag: '${args[i + 1]}'. Expected "ipv4", "ipv6", or "automatic".`);
-        process.exit(1);
+        fail(`Invalid value for --type: '${args[i]}'. Expected "ipv4", "ipv6", or "automatic".`);
       }
       options.type = typeArg;
-      i++; // Skip the next argument
+    } else if (args[i] === "--timeout") {
+      if (i + 1 >= args.length) fail("--timeout requires a value");
+      const parsed = Number(args[++i]);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        fail(`Invalid value for --timeout: '${args[i]}'. Expected a positive number of milliseconds.`);
+      }
+      options.timeout = parsed;
     } else if (args[i] === "--no-cache" || args[i] === "--nocache" || args[i] === "-n") {
       options.noCache = true;
     } else if (args[i] === "--version" || args[i] === "-v") {
-      const version = packageJson.version;
-      console.log(version);
+      console.log(packageJson.version);
       process.exit(0);
+    } else {
+      fail(`Unknown argument '${args[i]}'.`);
     }
   }
 
@@ -47,7 +94,7 @@ function parseArguments(args) {
 
 try {
   const options = parseArguments(process.argv.slice(2));
-  const result = await gip({ ...options, verbose: false });
+  const result = await gip({ ...options, timeout: options.timeout ?? 10000, verbose: false });
   console.log(result);
 } catch (error) {
   console.error(error.message);

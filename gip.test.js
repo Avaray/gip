@@ -46,6 +46,23 @@ describe("gip module", () => {
           await Bun.sleep(5000);
           return new Response("1.2.3.4");
         }
+        if (url.pathname === "/broken") {
+          // Stream errors out mid-response (premature close from the client side)
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("1.2.3"));
+                controller.error(new Error("boom"));
+              },
+            })
+          );
+        }
+        if (url.pathname === "/big") {
+          return new Response("1.2.3.4" + "x".repeat(500));
+        }
+        if (url.pathname === "/redirect") {
+          return Response.redirect(new URL("/ipv4", req.url));
+        }
 
         return new Response("1.2.3.4");
       },
@@ -67,6 +84,7 @@ describe("gip module", () => {
   });
 
   const getUrl = (path) => `http://localhost:${server.port}${path}`;
+  const getUrlIp = (path) => `http://127.0.0.1:${server.port}${path}`;
 
   // --- Core behavior ---
 
@@ -176,5 +194,108 @@ describe("gip module", () => {
       timeout: 5000,
     });
     expect(ip).toBe("10.0.0.1");
+  });
+
+  // --- ensure validation ---
+
+  test("should reject fractional ensure count", async () => {
+    await expect(
+      gip({ services: [getUrl("/a"), getUrl("/b"), getUrl("/c")], ensure: 1.5, timeout: 2000 })
+    ).rejects.toThrow(/Invalid ensure/);
+  });
+
+  test("should reject NaN ensure count", async () => {
+    await expect(gip({ services: [getUrl("/a")], ensure: NaN, timeout: 2000 })).rejects.toThrow(/Invalid ensure/);
+  });
+
+  test("should reject zero ensure count", async () => {
+    await expect(gip({ services: [getUrl("/a")], ensure: 0, timeout: 2000 })).rejects.toThrow(/Invalid ensure/);
+  });
+
+  // --- Custom services formatting ---
+
+  test("should accept uppercase scheme in custom services", async () => {
+    const ip = await gip({
+      services: [`HTTP://localhost:${server.port}/ipv4`],
+      ensure: 1,
+      type: "ipv4",
+      timeout: 2000,
+    });
+    expect(ip).toBe("5.5.5.5");
+  });
+
+  test("should trim whitespace around custom services", async () => {
+    const ip = await gip({ services: [`  ${getUrl("/ipv4")}  `], ensure: 1, type: "ipv4", timeout: 2000 });
+    expect(ip).toBe("5.5.5.5");
+  });
+
+  // --- Response handling ---
+
+  test("should follow redirects", async () => {
+    const ip = await gip({ services: [getUrl("/redirect")], ensure: 1, type: "ipv4", timeout: 3000 });
+    expect(ip).toBe("5.5.5.5");
+  });
+
+  test("should not hang when the response stream breaks mid-body", async () => {
+    await expect(
+      gip({ services: [getUrl("/broken")], ensure: 1, timeout: 3000, verbose: false })
+    ).rejects.toThrow(/No valid IP addresses found/);
+  }, 4000);
+
+  test("should ignore oversized responses", async () => {
+    await expect(
+      gip({ services: [getUrl("/big")], ensure: 1, timeout: 3000, verbose: false })
+    ).rejects.toThrow(/No valid IP addresses found/);
+  });
+
+  // --- onlyCustomServices ---
+
+  test("onlyCustomServices should limit the pool to custom services", async () => {
+    defaultServices.ipv4.push(...originalIpv4);
+    defaultServices.ipv6.push(...originalIpv6);
+    await expect(
+      gip({
+        services: [getUrl("/a"), getUrl("/b")],
+        onlyCustomServices: true,
+        ensure: 3,
+        type: "ipv4",
+        timeout: 2000,
+      })
+    ).rejects.toThrow(/Maximum ensure count is 2/);
+  });
+
+  test("onlyCustomServices without custom services should throw", async () => {
+    await expect(gip({ onlyCustomServices: true, ensure: 1, timeout: 2000 })).rejects.toThrow(/onlyCustomServices/);
+  });
+
+  // --- exclude (matched against service domains) ---
+
+  test("exclude should drop services by exact host (URL form)", async () => {
+    await expect(
+      gip({
+        services: [getUrl("/ipv4")],
+        exclude: ["http://localhost/some/path"],
+        ensure: 1,
+        type: "ipv4",
+        timeout: 2000,
+      })
+    ).rejects.toThrow(/No services left/);
+  });
+
+  test("exclude should drop services by parent domain suffix", async () => {
+    await expect(
+      gip({ services: [getUrlIp("/ipv4")], exclude: ["0.0.1"], ensure: 1, type: "ipv4", timeout: 2000 })
+    ).rejects.toThrow(/No services left/);
+  });
+
+  test("exclude should not drop non-matching services", async () => {
+    const ip = await gip({
+      services: [getUrl("/ipv4")],
+      exclude: ["example.com"],
+      ensure: 1,
+      type: "ipv4",
+      timeout: 2000,
+    });
+    expect(ip).toBe("5.5.5.5");
   });
 });

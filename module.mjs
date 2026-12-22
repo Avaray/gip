@@ -1,22 +1,29 @@
-import process from "node:process";
 import http from "node:http";
 import https from "node:https";
-parseInt(process.version.match(/(?:v?)([\d]+)(?:\.)/)[1]) < 21 && process.removeAllListeners("warning");
-
 import services from "./services.mjs";
+import { IPv4_regex, IPv6_regex } from "./ip-regex.mjs";
 
-const IPv4_regex =
-  /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
+// IP echo responses are tiny plain text (max 45 chars for IPv6). Anything
+// far beyond that is not an IP answer — fail the service instead of
+// accumulating an unbounded stream into memory.
+const MAX_RESPONSE_LENGTH = 128;
+const MAX_REDIRECTS = 5;
 
-const IPv6_regex =
-  /^(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))$/;
+const makeAbortError = () => {
+  if (typeof DOMException === "function") {
+    return new DOMException("The operation was aborted", "AbortError");
+  }
+  const err = new Error("The operation was aborted");
+  err.name = "AbortError";
+  return err;
+};
 
-const fetchIP = (urlStr, options = {}) => {
+const fetchIP = (urlStr, options = {}, redirectsLeft = MAX_REDIRECTS) => {
   return new Promise((resolve, reject) => {
     let url;
     try {
       url = new URL(urlStr);
-      if (options.noCache) {
+      if (options.noCache && redirectsLeft === MAX_REDIRECTS) {
         url.searchParams.set("_", Date.now());
       }
     } catch (e) {
@@ -26,95 +33,219 @@ const fetchIP = (urlStr, options = {}) => {
     // NOTE: Do NOT pass `signal` to reqOptions — Bun does not support it in
     // http.get() and will silently hang. Aborting is handled manually below.
     const client = url.protocol === "http:" ? http : https;
+    // Deliberately no User-Agent header: some echo services answer unknown
+    // agents with full HTML pages instead of a bare IP. Node's default
+    // (no UA) gets the plain-text response.
     const reqOptions = {
       family: options.family,
     };
 
     let settled = false;
-    const done = (fn, val) => {
+    let ended = false;
+    let data = "";
+
+    function cleanup() {
+      if (options.signal) options.signal.removeEventListener("abort", onAbort);
+    }
+
+    function done(fn, val) {
       if (settled) return;
       settled = true;
+      cleanup();
       fn(val);
+    }
+
+    const onAbort = () => {
+      done(reject, makeAbortError());
+      req.destroy();
     };
 
-    const req = client.get(url, reqOptions, (res) => {
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        res.resume();
-        return done(reject, new Error(`HTTP ${res.statusCode}`));
-      }
+    let req;
+    try {
+      req = client.get(url, reqOptions, (res) => {
+        const status = res.statusCode || 0;
 
-      let data = "";
-      res.on("data", (chunk) => { data += chunk; });
-      res.on("end", () => done(resolve, data));
-    });
+        if (status >= 300 && status < 400 && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            return done(reject, new Error("Too many redirects"));
+          }
+          let next;
+          try {
+            next = new URL(res.headers.location, url);
+          } catch (e) {
+            return done(reject, e);
+          }
+          settled = true;
+          cleanup();
+          fetchIP(next.toString(), options, redirectsLeft - 1).then(resolve, reject);
+          return;
+        }
+
+        if (status < 200 || status >= 300) {
+          res.resume();
+          return done(reject, new Error(`HTTP ${status}`));
+        }
+
+        res.on("data", (chunk) => {
+          data += chunk;
+          if (data.length > MAX_RESPONSE_LENGTH) {
+            done(reject, new Error("Response too large"));
+            req.destroy();
+          }
+        });
+        res.on("end", () => {
+          ended = true;
+          done(resolve, data);
+        });
+        res.on("aborted", () => {
+          if (!ended) done(reject, new Error("Response aborted"));
+        });
+        res.on("error", (err) => done(reject, err));
+      });
+    } catch (e) {
+      return reject(e);
+    }
 
     if (options.signal) {
-      const abortErr = () => {
-        const err = new Error("AbortError");
-        err.name = "AbortError";
-        done(reject, err);
-        req.destroy();
-      };
-
       if (options.signal.aborted) {
-        abortErr();
+        onAbort();
       } else {
-        options.signal.addEventListener("abort", abortErr);
-        req.on("close", () => options.signal.removeEventListener("abort", abortErr));
+        options.signal.addEventListener("abort", onAbort);
       }
     }
 
+    req.on("close", () => {
+      cleanup();
+      if (!settled && !ended) {
+        done(reject, new Error("Connection closed before response completed"));
+      }
+    });
     req.on("error", (err) => done(reject, err));
   });
 };
 
-const gip = async ({ services: customServices = [], ensure = 3, timeout = 10000, verbose = true, type = "automatic", noCache = false } = {}) => {
-  const formattedCustomServices = customServices.map((s) =>
-    /^https?:\/\//.test(s) ? s : `https://${s.replace(/^\W+/g, "")}`
-  );
+const hostOf = (urlStr) => {
+  try {
+    return new URL(urlStr).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+};
 
-  let selectedServices = [];
+// Exclude entries are service domains. Accepts a bare domain ("example.com"),
+// a wildcard-ish subdomain pattern ("*.example.com"), or a full URL whose
+// host part is used.
+const normalizeExcludeDomain = (entry) => {
+  const trimmed = String(entry).trim().toLowerCase();
+  if (!trimmed) return "";
+
+  let host;
+  if (trimmed.includes("://")) {
+    try {
+      host = new URL(trimmed).hostname;
+    } catch {
+      return "";
+    }
+  } else {
+    host = trimmed.split("/")[0].split(":")[0];
+  }
+  if (host.startsWith("*.")) host = host.slice(2);
+  return host.replace(/^\.+|\.+$/g, "");
+};
+
+const gip = async ({
+  services: customServices = [],
+  ensure = 3,
+  timeout = 10000,
+  verbose = true,
+  type = "automatic",
+  noCache = false,
+  onlyCustomServices = false,
+  exclude = [],
+} = {}) => {
+  if (!Number.isInteger(ensure) || ensure < 1) {
+    throw new Error(`Invalid ensure count: ${ensure}. Expected a positive integer.`);
+  }
+  if (!Number.isFinite(timeout) || timeout <= 0) {
+    throw new Error(`Invalid timeout: ${timeout}. Expected a positive finite number of milliseconds.`);
+  }
+
+  const formattedCustomServices = customServices.map((s) => {
+    const trimmed = String(s).trim();
+    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed.replace(/^\W+/g, "")}`;
+  });
+
+  let builtinTasks = [];
   let family = 0;
   const normalizedType = String(type).toLowerCase();
 
   if (normalizedType === "ipv4") {
-    selectedServices = services.ipv4;
+    builtinTasks = services.ipv4.map((url) => ({ url, family: 4 }));
     family = 4;
   } else if (normalizedType === "ipv6") {
-    selectedServices = services.ipv6;
+    builtinTasks = services.ipv6.map((url) => ({ url, family: 6 }));
     family = 6;
   } else if (normalizedType === "automatic") {
-    selectedServices = [...services.ipv4, ...services.ipv6];
+    builtinTasks = [
+      ...services.ipv4.map((url) => ({ url, family: 4 })),
+      ...services.ipv6.map((url) => ({ url, family: 6 })),
+    ];
     family = 0;
   } else {
     throw new Error(`Invalid type parameter: ${type}. Expected "ipv4", "ipv6", or "automatic"`);
   }
 
-  const allServices = [...new Set([...selectedServices, ...formattedCustomServices])];
+  if (onlyCustomServices && formattedCustomServices.length === 0) {
+    throw new Error(`onlyCustomServices requires at least one custom service passed in "services"`);
+  }
 
-  if (ensure > allServices.length) throw new Error(`Maximum ensure count is ${allServices.length}`);
+  const builtinUrls = new Set(builtinTasks.map((t) => t.url));
+  const customTasks = formattedCustomServices
+    .filter((url) => onlyCustomServices || !builtinUrls.has(url))
+    .map((url) => ({ url, family }));
 
-  // Ensure count must be at least 1
-  ensure = Math.max(1, ensure);
+  const seen = new Set();
+  let tasks = [];
+  for (const task of [...(onlyCustomServices ? [] : builtinTasks), ...customTasks]) {
+    const key = `${task.family}:${task.url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tasks.push(task);
+  }
+
+  const excludedDomains = exclude.map(normalizeExcludeDomain).filter(Boolean);
+  if (excludedDomains.length > 0) {
+    tasks = tasks.filter((task) => {
+      const host = hostOf(task.url);
+      return !excludedDomains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+    });
+  }
+
+  if (tasks.length === 0) {
+    throw new Error("No services left after applying the exclude filter");
+  }
+  if (ensure > tasks.length) throw new Error(`Maximum ensure count is ${tasks.length}`);
 
   const controller = new AbortController();
   const signal = controller.signal;
 
   // Global timeout
+  let timedOut = false;
   const timeoutId = setTimeout(() => {
+    timedOut = true;
     controller.abort();
   }, timeout);
 
   // Map to store IP addresses and their counts
   const ipCounts = new Map();
+  const errors = [];
 
-  // Track the first IP to reach the ensure count (edge case handling)
-  let firstValidIP = null;
   let isResolved = false;
 
   return new Promise((resolve, reject) => {
-    const promises = allServices.map((url) =>
-      fetchIP(url, { signal, family, noCache })
+    const promises = tasks.map(({ url, family: taskFamily }) =>
+      fetchIP(url, { signal, family: taskFamily, noCache })
         .then((ip) => {
           const trimmedIP = ip.trim();
           let isValid = false;
@@ -127,20 +258,23 @@ const gip = async ({ services: customServices = [], ensure = 3, timeout = 10000,
             ipCounts.set(trimmedIP, currentCount);
 
             // Check if this IP has reached the ensure count
-            if (currentCount === ensure && !firstValidIP) {
-              firstValidIP = trimmedIP; // Mark as the first valid IP
+            if (currentCount === ensure) {
               isResolved = true;
               clearTimeout(timeoutId); // Clear timeout
               controller.abort(); // Stop further requests
               resolve(trimmedIP); // Resolve immediately!
-              return trimmedIP;
             }
           }
-          return null;
+          return trimmedIP;
         })
         .catch((err) => {
-          if (err.name !== "AbortError" && verbose) {
-            console.error(`[gip] fetch error (${url}): ${err.message}`);
+          if (err.name !== "AbortError") {
+            if (verbose) {
+              console.error(`[gip] fetch error (${url}): ${err.message}`);
+            }
+            if (errors.length < 50 && !errors.includes(err.message)) {
+              errors.push(err.message);
+            }
           }
           return null;
         })
@@ -153,9 +287,14 @@ const gip = async ({ services: customServices = [], ensure = 3, timeout = 10000,
           .map(([ip, count]) => `${ip}(${count})`)
           .join(", ");
 
-        const errorMessage = ipResults
-          ? `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`
-          : `No valid IP addresses found within ${timeout}ms timeout`;
+        let errorMessage;
+        if (ipResults) {
+          errorMessage = `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`;
+        } else if (timedOut) {
+          errorMessage = `No valid IP addresses found within ${timeout}ms timeout`;
+        } else {
+          errorMessage = `No valid IP addresses found. All services failed${errors.length > 0 ? `: ${errors.slice(0, 3).join("; ")}` : ""}`;
+        }
 
         reject(new Error(errorMessage));
       }

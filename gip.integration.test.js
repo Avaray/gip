@@ -10,16 +10,13 @@
 import { describe, test, expect } from "bun:test";
 import gip from "./module.mjs";
 import services from "./services.mjs";
+import { IPv4_regex, IPv6_regex } from "./ip-regex.mjs";
 
-const IPv4_regex =
-  /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
-
-const IPv6_regex =
-  /^(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))$/;
+const maybeDescribe = process.env.CI ? describe.skip : describe;
 
 // --- IPv4 ---
 
-describe("integration: IPv4", () => {
+maybeDescribe("integration: IPv4", () => {
   test("gip() default (automatic) should return a valid IPv4 or IPv6 address", async () => {
     const ip = await gip({ type: "automatic", ensure: 3, timeout: 15000 });
     const isIPv4 = IPv4_regex.test(ip);
@@ -72,7 +69,7 @@ describe("integration: IPv4", () => {
 
 // --- IPv6 ---
 
-describe("integration: IPv6", () => {
+maybeDescribe("integration: IPv6", () => {
   test("gip({ type: 'ipv6' }) should return a valid IPv6 address", async () => {
     const ip = await gip({ type: "ipv6", ensure: 3, timeout: 20000 });
     expect(ip).toMatch(IPv6_regex);
@@ -117,7 +114,7 @@ describe("integration: IPv6", () => {
 
 // --- ensure option ---
 
-describe("integration: ensure option", () => {
+maybeDescribe("integration: ensure option", () => {
   test("ensure: 1 should resolve faster than ensure: 3", async () => {
     const start1 = Date.now();
     await gip({ type: "ipv4", ensure: 1, timeout: 15000 });
