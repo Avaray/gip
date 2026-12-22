@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   test:
-    name: Unit tests
+    name: Unit tests (Bun)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -18,9 +18,49 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.5.0"
 
       # Unit + CLI tests only; integration tests need a real network
       # (and IPv6), so they stay opt-in via `bun test gip.integration`.
       - name: Run Test Suite
         run: bun test gip.test.js cli.test.js
+
+  node-smoke:
+    name: Smoke tests (Node.js)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: CLI help and version
+        run: |
+          node cli.mjs --help
+          node cli.mjs --version
+
+      - name: Module smoke test
+        run: node scripts/smoke.mjs
+
+  deno-smoke:
+    name: Smoke tests (Deno)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: "v2.9.10"
+
+      - name: CLI help and version
+        run: |
+          deno run --allow-net cli.mjs --help
+          deno run --allow-net cli.mjs --version
+
+      - name: Module smoke test
+        run: deno run --allow-net scripts/smoke.mjs
