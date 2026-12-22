@@ -39,8 +39,8 @@ jobs:
 
       - name: CLI help and version
         run: |
-          node cli.mjs --help
-          node cli.mjs --version
+          node src/cli.mjs --help
+          node src/cli.mjs --version
 
       - name: Module smoke test
         run: node scripts/smoke.mjs
@@ -59,8 +59,8 @@ jobs:
 
       - name: CLI help and version
         run: |
-          deno run --allow-net cli.mjs --help
-          deno run --allow-net cli.mjs --version
+          deno run --allow-net src/cli.mjs --help
+          deno run --allow-net src/cli.mjs --version
 
       - name: Module smoke test
         run: deno run --allow-net scripts/smoke.mjs

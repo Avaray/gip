@@ -8,11 +8,11 @@ Instructions for AI coding agents working in this repository. Human docs live in
 
 ## Layout
 
-- `module.mjs` — the API. Default export `gip(options)`; also named-export `services`.
-- `cli.mjs` — CLI (also the npm `bin`). Shell polyglot shebang picks Node, then Bun, then Deno (`deno run --allow-net`).
-- `services.mjs` — built-in IPv4/IPv6 service URL lists, kept sorted, no duplicates.
-- `ip-regex.mjs` — shared IPv4/IPv6 validators used by the module and diagnostics.
-- `module.d.ts` — TypeScript types; `Options` and `services` are exported.
+- `src/module.mjs` — the API. Default export `gip(options)`; also named-export `services`.
+- `src/cli.mjs` — CLI (also the npm `bin`). Shell polyglot shebang picks Node, then Bun, then Deno (`deno run --allow-net`).
+- `src/services.mjs` — built-in IPv4/IPv6 service URL lists, kept sorted, no duplicates.
+- `src/ip-regex.mjs` — shared IPv4/IPv6 validators used by the module and diagnostics.
+- `src/module.d.ts` — TypeScript types; `Options` and `services` are exported.
 - `scripts/smoke.mjs` — loopback smoke test runnable under Node and Deno in CI.
 - `scripts/test-services.mjs` — diagnostics against the _real_ service lists. Default mode uses a curl User-Agent; `--ua-matrix` sweeps six representative agents.
 - `tests/gip.test.js` / `tests/cli.test.js` — Bun tests with a local mock server (offline-safe).

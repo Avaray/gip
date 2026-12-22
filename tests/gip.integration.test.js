@@ -8,9 +8,9 @@
  * to avoid flaky failures in pipelines without network access.
  */
 import { describe, test, expect } from "bun:test";
-import gip from "../module.mjs";
-import services from "../services.mjs";
-import { IPv4_regex, IPv6_regex } from "../ip-regex.mjs";
+import gip from "../src/module.mjs";
+import services from "../src/services.mjs";
+import { IPv4_regex, IPv6_regex } from "../src/ip-regex.mjs";
 
 const maybeDescribe = process.env.CI ? describe.skip : describe;
 

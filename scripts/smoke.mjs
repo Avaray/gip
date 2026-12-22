@@ -7,7 +7,7 @@
 
 import http from "node:http";
 import process from "node:process";
-import gip from "../module.mjs";
+import gip from "../src/module.mjs";
 
 const EXPECTED_IP = "203.0.113.7";
 

@@ -102,12 +102,12 @@ jobs:
       # before anything is published, just like the Bun test suite above.
       - name: Node.js Smoke Test
         run: |
-          node cli.mjs --version
+          node src/cli.mjs --version
           node scripts/smoke.mjs
 
       - name: Deno Smoke Test
         run: |
-          deno run --allow-net cli.mjs --version
+          deno run --allow-net src/cli.mjs --version
           deno run --allow-net scripts/smoke.mjs
 
       # 4c. Trim CHANGELOG.md to the header plus the section for the version
@@ -186,10 +186,10 @@ jobs:
           mkdir -p /tmp/gip-verify && cd /tmp/gip-verify
           curl -fsSL --retry 3 -o gip.tgz "$TARBALL_URL"
           tar xzf gip.tgz
-          node package/cli.mjs --version
+          node package/src/cli.mjs --version
           cat > verify.mjs <<'EOF'
           import http from "node:http";
-          import gip from "./package/module.mjs";
+          import gip from "./package/src/module.mjs";
           const server = http.createServer((req, res) => {
             res.writeHead(200, { "content-type": "text/plain" });
             res.end("203.0.113.7\n");

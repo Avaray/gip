@@ -4,7 +4,7 @@
 import process from "node:process";
 import gip from "./module.mjs";
 import { IPv6_regex } from "./ip-regex.mjs";
-import packageJson from "./package.json" with { type: "json" };
+import packageJson from "../package.json" with { type: "json" };
 
 const jsonMode = process.argv.includes("--json");
 

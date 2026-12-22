@@ -1,7 +1,7 @@
 import http from "node:http";
 import https from "node:https";
-import services from "../services.mjs";
-import { IPv4_regex, IPv6_regex } from "../ip-regex.mjs";
+import services from "../src/services.mjs";
+import { IPv4_regex, IPv6_regex } from "../src/ip-regex.mjs";
 
 const SOCKET_TIMEOUT = 5000;
 const HARD_TIMEOUT = 10000;

@@ -5,10 +5,10 @@
 ## Documentation
 
 - [README](https://github.com/Avaray/gip/blob/main/README.md): installation, module and CLI usage, options.
-- [Type definitions](https://github.com/Avaray/gip/blob/main/module.d.ts): the exported `Options` interface and `services` list types.
+- [Type definitions](https://github.com/Avaray/gip/blob/main/src/module.d.ts): the exported `Options` interface and `services` list types.
 - [CHANGELOG](https://github.com/Avaray/gip/blob/main/CHANGELOG.md): release history and compatibility notes.
 - [Agent instructions](https://github.com/Avaray/gip/blob/main/AGENTS.md): architecture, invariants, and exact test commands for contributors and AI agents.
-- [Built-in services](https://github.com/Avaray/gip/blob/main/services.mjs): the IPv4 and IPv6 echo-service lists.
+- [Built-in services](https://github.com/Avaray/gip/blob/main/src/services.mjs): the IPv4 and IPv6 echo-service lists.
 
 ## API quick reference
 

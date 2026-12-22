@@ -152,7 +152,7 @@ deno run --allow-net npm:gip
   [HTTPS](https://en.wikipedia.org/wiki/HTTPS) will be used.
 - IP family enforcement (`family: 4` / `family: 6`) is applied at the DNS-resolution level via `node:http` / `node:https`.
   This means even dual-stack (IPv4 + IPv6) domains are forced to resolve using the correct address family.
-- Lists of built-in services are located in [services.mjs](https://github.com/Avaray/gip/blob/main/services.mjs). If you know any
+- Lists of built-in services are located in [services.mjs](https://github.com/Avaray/gip/blob/main/src/services.mjs). If you know any
   reliable services, feel free to contribute.
 
 ## License

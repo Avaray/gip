@@ -1,7 +1,7 @@
 {
   "author": "Avaray",
   "bin": {
-    "gip": "cli.mjs"
+    "gip": "./src/cli.mjs"
   },
   "scripts": {
     "test": "bun test tests/gip.test.js tests/cli.test.js",
@@ -13,17 +13,17 @@
   "description": "Zero-dependency, TypeScript-friendly module and CLI tool that uses node:http/https to retrieve your real public IPv4 or IPv6 address.",
   "exports": {
     ".": {
-      "types": "./module.d.ts",
-      "import": "./module.mjs",
-      "default": "./module.mjs"
+      "types": "./src/module.d.ts",
+      "import": "./src/module.mjs",
+      "default": "./src/module.mjs"
     }
   },
   "files": [
-    "module.mjs",
-    "module.d.ts",
-    "cli.mjs",
-    "services.mjs",
-    "ip-regex.mjs",
+    "src/module.mjs",
+    "src/module.d.ts",
+    "src/cli.mjs",
+    "src/services.mjs",
+    "src/ip-regex.mjs",
     "CHANGELOG.md"
   ],
   "engines": {
@@ -47,12 +47,12 @@
     "what-is-my-ip"
   ],
   "license": "MIT",
-  "main": "module.mjs",
+  "main": "src/module.mjs",
   "name": "gip",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Avaray/gip.git"
   },
-  "types": "module.d.ts",
+  "types": "src/module.d.ts",
   "version": "4.3.0"
 }

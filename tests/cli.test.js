@@ -3,7 +3,7 @@ import { spawnSync, spawn } from "node:child_process";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 
-const cliPath = fileURLToPath(new URL("../cli.mjs", import.meta.url));
+const cliPath = fileURLToPath(new URL("../src/cli.mjs", import.meta.url));
 
 let server;
 let baseUrl;
