@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`onlyCustomServices` option / `--only-custom-services` CLI flag**: use only your own services instead of merging them with the built-in lists.
 - **`exclude` option / `--exclude` CLI flag**: drop services by domain (exact host or parent domain, subdomains included).
 - **CLI `--help` / `-h` and `--timeout` flags**; unknown arguments now fail loudly instead of being ignored.
+- **CLI `--json` output** for scripts and agents: structured success on stdout, structured errors with codes on stderr.
+- **Structured module errors**: every rejection carries a stable `code` (`ERR_GIP_*`) and machine-readable details (`found`, `errors`, `timeout`, `ensure`).
+- **`onError` callback** for per-service failure notifications without console output.
+- **Named `services` export** exposing the built-in IPv4/IPv6 lists.
+- **`AGENTS.md` and `llms.txt`** describing architecture, invariants, and test commands for AI agents.
 - **Service diagnostics `--ua-matrix` mode**: `scripts/test-services.mjs` can check every service under six representative User-Agents (none, curl, gip, Chrome, Firefox, bot) and highlights services whose answer depends on the agent.
 
 ### Fixed

@@ -1,0 +1,34 @@
+# gip
+
+> Zero-dependency ESM module and CLI that retrieves your real public IPv4 or IPv6 address by querying many IP-echo services in parallel and requiring several agreeing answers. Runs on Node.js >= 20.10, Bun, and Deno. No runtime dependencies.
+
+## Documentation
+
+- [README](https://github.com/Avaray/gip/blob/main/README.md): installation, module and CLI usage, options.
+- [Type definitions](https://github.com/Avaray/gip/blob/main/module.d.ts): the exported `Options` interface and `services` list types.
+- [CHANGELOG](https://github.com/Avaray/gip/blob/main/CHANGELOG.md): release history and compatibility notes.
+- [Agent instructions](https://github.com/Avaray/gip/blob/main/AGENTS.md): architecture, invariants, and exact test commands for contributors and AI agents.
+- [Built-in services](https://github.com/Avaray/gip/blob/main/services.mjs): the IPv4 and IPv6 echo-service lists.
+
+## API quick reference
+
+```js
+import gip, { services } from "gip";
+
+const ip = await gip();
+// "203.0.113.7"
+
+const ipv6 = await gip({ type: "ipv6", ensure: 2, timeout: 5000 });
+```
+
+Options: `services` (custom URLs, merged with built-ins by default), `onlyCustomServices` (use only your own), `exclude` (drop services by domain, subdomains included), `ensure` (agreeing answers required, default 3), `timeout` (ms, default 10000), `type` (`"ipv4" | "ipv6" | "automatic"`), `noCache`, `verbose`, `onError` (per-service failure callback).
+
+CLI: `gip [--ensure N] [--type ipv4|ipv6|automatic] [--timeout MS] [--services URL...] [--only-custom-services] [--exclude DOMAIN...] [--no-cache] [--json]`. With `--json`, success prints `{"ip":"...","type":"ipv4"}` to stdout and errors print a JSON object with `error` and `code` fields to stderr. Exit codes: 0 on success, 1 on any failure.
+
+## Errors
+
+Rejected promises carry a stable `error.code` plus machine-readable details (`found`, `errors`, `timeout`, `ensure`): `ERR_GIP_INVALID_ENSURE`, `ERR_GIP_INVALID_TIMEOUT`, `ERR_GIP_INVALID_TYPE`, `ERR_GIP_NO_CUSTOM_SERVICES`, `ERR_GIP_NO_SERVICES_LEFT`, `ERR_GIP_ENSURE_TOO_LARGE`, `ERR_GIP_NOT_ENOUGH`, `ERR_GIP_TIMEOUT`, `ERR_GIP_NO_VALID_IP`.
+
+## Services criteria
+
+Listed services must return a bare IP as plain text. JSON, HTML, prefixed, and CSV responses are not usable. IPv4-only hosts belong on the IPv4 list, IPv6-only hosts on the IPv6 list, dual-stack hosts on both.
