@@ -34,9 +34,14 @@ maybeDescribe("integration: IPv4", () => {
   test("each IPv4 service individually should return a valid IPv4 address or time out gracefully", async () => {
     const results = await Promise.allSettled(
       services.ipv4.map(async (url) => {
-        const ip = await gip({ services: [url], ensure: 1, timeout: 8000, verbose: false });
+        const ip = await gip({
+          services: [url],
+          ensure: 1,
+          timeout: 8000,
+          verbose: false,
+        });
         return { url, ip };
-      })
+      }),
     );
 
     let passed = 0;
@@ -61,7 +66,9 @@ maybeDescribe("integration: IPv4", () => {
       }
     }
 
-    console.log(`\n  IPv4 services: ${passed} returned IPv4, ${failed} returned wrong format or failed out of ${services.ipv4.length}`);
+    console.log(
+      `\n  IPv4 services: ${passed} returned IPv4, ${failed} returned wrong format or failed out of ${services.ipv4.length}`,
+    );
     // At least one service must respond with a correct IPv4 address
     expect(passed).toBeGreaterThan(0);
   }, 60000);
@@ -79,9 +86,15 @@ maybeDescribe("integration: IPv6", () => {
   test("each IPv6 service individually should return a valid IPv6 address or time out gracefully", async () => {
     const results = await Promise.allSettled(
       services.ipv6.map(async (url) => {
-        const ip = await gip({ services: [url], ensure: 1, timeout: 8000, type: "ipv6", verbose: false });
+        const ip = await gip({
+          services: [url],
+          ensure: 1,
+          timeout: 8000,
+          type: "ipv6",
+          verbose: false,
+        });
         return { url, ip };
-      })
+      }),
     );
 
     let passed = 0;
@@ -106,7 +119,9 @@ maybeDescribe("integration: IPv6", () => {
       }
     }
 
-    console.log(`\n  IPv6 services: ${passed} passed, ${failed} failed out of ${services.ipv6.length}`);
+    console.log(
+      `\n  IPv6 services: ${passed} passed, ${failed} failed out of ${services.ipv6.length}`,
+    );
     // At least one service must work for the test to be meaningful
     expect(passed).toBeGreaterThan(0);
   }, 60000);

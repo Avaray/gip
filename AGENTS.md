@@ -14,7 +14,7 @@ Instructions for AI coding agents working in this repository. Human docs live in
 - `ip-regex.mjs` — shared IPv4/IPv6 validators used by the module and diagnostics.
 - `module.d.ts` — TypeScript types; `Options` and `services` are exported.
 - `scripts/smoke.mjs` — loopback smoke test runnable under Node and Deno in CI.
-- `scripts/test-services.mjs` — diagnostics against the *real* service lists. Default mode uses a curl User-Agent; `--ua-matrix` sweeps six representative agents.
+- `scripts/test-services.mjs` — diagnostics against the _real_ service lists. Default mode uses a curl User-Agent; `--ua-matrix` sweeps six representative agents.
 - `gip.test.js` / `cli.test.js` — Bun tests with a local mock server (offline-safe).
 - `gip.integration.test.js` — real-network tests. Manual only; skipped when `CI` is set.
 

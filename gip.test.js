@@ -1,4 +1,11 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach } from "bun:test";
+import {
+  describe,
+  test,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+} from "bun:test";
 import http from "node:http";
 import gip, { services as exportedServices } from "./module.mjs";
 import defaultServices from "./services.mjs";
@@ -20,7 +27,9 @@ describe("gip module", () => {
       res.write("1.2.3");
       setTimeout(() => req.socket.destroy(), 10);
     });
-    await new Promise((resolve) => brokenServer.listen(0, "127.0.0.1", resolve));
+    await new Promise((resolve) =>
+      brokenServer.listen(0, "127.0.0.1", resolve),
+    );
     brokenBase = `http://127.0.0.1:${brokenServer.address().port}`;
 
     server = Bun.serve({
@@ -126,8 +135,11 @@ describe("gip module", () => {
   test("should throw if ensure count exceeds total number of services", async () => {
     defaultServices.ipv4.push(...originalIpv4);
     defaultServices.ipv6.push(...originalIpv6);
-    const totalServices = defaultServices.ipv4.length + defaultServices.ipv6.length;
-    await expect(gip({ ensure: totalServices + 1 })).rejects.toThrow(/Maximum ensure count/);
+    const totalServices =
+      defaultServices.ipv4.length + defaultServices.ipv6.length;
+    await expect(gip({ ensure: totalServices + 1 })).rejects.toThrow(
+      /Maximum ensure count/,
+    );
   });
 
   // --- Type handling ---
@@ -177,7 +189,7 @@ describe("gip module", () => {
 
   test("should throw if no valid IP is found within the timeout", async () => {
     await expect(
-      gip({ services: [getUrl("/timeout")], ensure: 1, timeout: 100 })
+      gip({ services: [getUrl("/timeout")], ensure: 1, timeout: 100 }),
     ).rejects.toThrow(/No valid IP addresses found within/);
   });
 
@@ -198,7 +210,11 @@ describe("gip module", () => {
 
   test("should ignore addresses outside valid IPv4 range", async () => {
     const ip = await gip({
-      services: [getUrl("/mix-ipv4?1"), getUrl("/mix-ipv4?2"), getUrl("/mix-ipv4?3")],
+      services: [
+        getUrl("/mix-ipv4?1"),
+        getUrl("/mix-ipv4?2"),
+        getUrl("/mix-ipv4?3"),
+      ],
       ensure: 1,
       timeout: 5000,
     });
@@ -209,16 +225,24 @@ describe("gip module", () => {
 
   test("should reject fractional ensure count", async () => {
     await expect(
-      gip({ services: [getUrl("/a"), getUrl("/b"), getUrl("/c")], ensure: 1.5, timeout: 2000 })
+      gip({
+        services: [getUrl("/a"), getUrl("/b"), getUrl("/c")],
+        ensure: 1.5,
+        timeout: 2000,
+      }),
     ).rejects.toThrow(/Invalid ensure/);
   });
 
   test("should reject NaN ensure count", async () => {
-    await expect(gip({ services: [getUrl("/a")], ensure: NaN, timeout: 2000 })).rejects.toThrow(/Invalid ensure/);
+    await expect(
+      gip({ services: [getUrl("/a")], ensure: NaN, timeout: 2000 }),
+    ).rejects.toThrow(/Invalid ensure/);
   });
 
   test("should reject zero ensure count", async () => {
-    await expect(gip({ services: [getUrl("/a")], ensure: 0, timeout: 2000 })).rejects.toThrow(/Invalid ensure/);
+    await expect(
+      gip({ services: [getUrl("/a")], ensure: 0, timeout: 2000 }),
+    ).rejects.toThrow(/Invalid ensure/);
   });
 
   // --- Custom services formatting ---
@@ -234,26 +258,46 @@ describe("gip module", () => {
   });
 
   test("should trim whitespace around custom services", async () => {
-    const ip = await gip({ services: [`  ${getUrl("/ipv4")}  `], ensure: 1, type: "ipv4", timeout: 2000 });
+    const ip = await gip({
+      services: [`  ${getUrl("/ipv4")}  `],
+      ensure: 1,
+      type: "ipv4",
+      timeout: 2000,
+    });
     expect(ip).toBe("5.5.5.5");
   });
 
   // --- Response handling ---
 
   test("should follow redirects", async () => {
-    const ip = await gip({ services: [getUrl("/redirect")], ensure: 1, type: "ipv4", timeout: 3000 });
+    const ip = await gip({
+      services: [getUrl("/redirect")],
+      ensure: 1,
+      type: "ipv4",
+      timeout: 3000,
+    });
     expect(ip).toBe("5.5.5.5");
   });
 
   test("should not hang when the response stream breaks mid-body", async () => {
     await expect(
-      gip({ services: [getBrokenUrl("/broken")], ensure: 1, timeout: 3000, verbose: false })
+      gip({
+        services: [getBrokenUrl("/broken")],
+        ensure: 1,
+        timeout: 3000,
+        verbose: false,
+      }),
     ).rejects.toThrow(/No valid IP addresses found/);
   }, 4000);
 
   test("should ignore oversized responses", async () => {
     await expect(
-      gip({ services: [getUrl("/big")], ensure: 1, timeout: 3000, verbose: false })
+      gip({
+        services: [getUrl("/big")],
+        ensure: 1,
+        timeout: 3000,
+        verbose: false,
+      }),
     ).rejects.toThrow(/No valid IP addresses found/);
   });
 
@@ -269,12 +313,14 @@ describe("gip module", () => {
         ensure: 3,
         type: "ipv4",
         timeout: 2000,
-      })
+      }),
     ).rejects.toThrow(/Maximum ensure count is 2/);
   });
 
   test("onlyCustomServices without custom services should throw", async () => {
-    await expect(gip({ onlyCustomServices: true, ensure: 1, timeout: 2000 })).rejects.toThrow(/onlyCustomServices/);
+    await expect(
+      gip({ onlyCustomServices: true, ensure: 1, timeout: 2000 }),
+    ).rejects.toThrow(/onlyCustomServices/);
   });
 
   // --- exclude (matched against service domains) ---
@@ -287,26 +333,41 @@ describe("gip module", () => {
         ensure: 1,
         type: "ipv4",
         timeout: 2000,
-      })
+      }),
     ).rejects.toThrow(/No services left/);
   });
 
   test("exclude should drop services by parent domain suffix", async () => {
     await expect(
-      gip({ services: [getUrlIp("/ipv4")], exclude: ["0.0.1"], ensure: 1, type: "ipv4", timeout: 2000 })
+      gip({
+        services: [getUrlIp("/ipv4")],
+        exclude: ["0.0.1"],
+        ensure: 1,
+        type: "ipv4",
+        timeout: 2000,
+      }),
     ).rejects.toThrow(/No services left/);
   });
 
   // --- Structured errors ---
 
   test("invalid ensure error carries a code and details", async () => {
-    const err = await gip({ services: [getUrl("/a")], ensure: 1.5, timeout: 2000 }).catch((e) => e);
+    const err = await gip({
+      services: [getUrl("/a")],
+      ensure: 1.5,
+      timeout: 2000,
+    }).catch((e) => e);
     expect(err.code).toBe("ERR_GIP_INVALID_ENSURE");
     expect(err.ensure).toBe(1.5);
   });
 
   test("timeout error carries a code and the timeout value", async () => {
-    const err = await gip({ services: [getUrl("/timeout")], ensure: 1, timeout: 100, verbose: false }).catch((e) => e);
+    const err = await gip({
+      services: [getUrl("/timeout")],
+      ensure: 1,
+      timeout: 100,
+      verbose: false,
+    }).catch((e) => e);
     expect(err.code).toBe("ERR_GIP_TIMEOUT");
     expect(err.timeout).toBe(100);
   });
@@ -331,7 +392,9 @@ describe("gip module", () => {
       verbose: false,
     }).catch((e) => e);
     expect(err.code).toBe("ERR_GIP_NOT_ENOUGH");
-    expect(err.message.indexOf("5.5.5.5 (2)")).toBeLessThan(err.message.indexOf("1.2.3.4 (1)"));
+    expect(err.message.indexOf("5.5.5.5 (2)")).toBeLessThan(
+      err.message.indexOf("1.2.3.4 (1)"),
+    );
   });
 
   // --- onError callback ---

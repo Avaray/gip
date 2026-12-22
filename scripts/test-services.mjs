@@ -21,16 +21,23 @@ const UA_MATRIX = [
   },
   {
     name: "firefox",
-    value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0",
+    value:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0",
   },
   {
     name: "bot",
-    value: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    value:
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
   },
 ];
 const DEFAULT_UA = UA_MATRIX.find((ua) => ua.name === "curl");
 
-function checkService(url, type, ua = DEFAULT_UA, redirectsLeft = MAX_REDIRECTS) {
+function checkService(
+  url,
+  type,
+  ua = DEFAULT_UA,
+  redirectsLeft = MAX_REDIRECTS,
+) {
   return new Promise((resolve) => {
     const isHttps = url.startsWith("https:");
     const client = isHttps ? https : http;
@@ -87,10 +94,16 @@ function checkService(url, type, ua = DEFAULT_UA, redirectsLeft = MAX_REDIRECTS)
           if (regex.test(ip)) {
             finish({ url, ok: true, ip });
           } else {
-            finish({ url, ok: false, error: `Wrong format: ${ip.substring(0, 50)}` });
+            finish({
+              url,
+              ok: false,
+              error: `Wrong format: ${ip.substring(0, 50)}`,
+            });
           }
         });
-        res.on("error", (err) => finish({ url, ok: false, error: err.message }));
+        res.on("error", (err) =>
+          finish({ url, ok: false, error: err.message }),
+        );
       });
     } catch (e) {
       return finish({ url, ok: false, error: e.message });
@@ -103,7 +116,12 @@ function checkService(url, type, ua = DEFAULT_UA, redirectsLeft = MAX_REDIRECTS)
 
     req.on("error", (err) => finish({ url, ok: false, error: err.message }));
     req.on("close", () => {
-      if (!isSettled) finish({ url, ok: false, error: "Connection closed before response completed" });
+      if (!isSettled)
+        finish({
+          url,
+          ok: false,
+          error: "Connection closed before response completed",
+        });
     });
 
     req.setTimeout(SOCKET_TIMEOUT, () => {
@@ -135,7 +153,9 @@ async function run(matrixMode = false) {
           console.log(`\x1b[32m[OK]\x1b[0m ${res.url.padEnd(45)} -> ${res.ip}`);
           success++;
         } else {
-          console.log(`\x1b[31m[FAIL]\x1b[0m ${res.url.padEnd(45)} -> ${res.error}`);
+          console.log(
+            `\x1b[31m[FAIL]\x1b[0m ${res.url.padEnd(45)} -> ${res.error}`,
+          );
         }
       }
       console.log(`\n${label} Summary: ${success} / ${urls.length} passed\n`);
@@ -143,14 +163,20 @@ async function run(matrixMode = false) {
       continue;
     }
 
-    console.log(`Checking ${label} services across ${UA_MATRIX.length} User-Agents...`);
+    console.log(
+      `Checking ${label} services across ${UA_MATRIX.length} User-Agents...`,
+    );
     const byUrl = new Map(urls.map((url) => [url, []]));
 
     for (const ua of UA_MATRIX) {
       const results = await runFamily(type, ua);
       const success = results.filter((r) => r.ok).length;
-      console.log(`  UA ${ua.name.padEnd(8)} ${success} / ${urls.length} passed`);
-      results.forEach((res, idx) => byUrl.get(urls[idx]).push({ ua: ua.name, ...res }));
+      console.log(
+        `  UA ${ua.name.padEnd(8)} ${success} / ${urls.length} passed`,
+      );
+      results.forEach((res, idx) =>
+        byUrl.get(urls[idx]).push({ ua: ua.name, ...res }),
+      );
       if (success < urls.length) anyFailure = true;
     }
 
@@ -159,7 +185,9 @@ async function run(matrixMode = false) {
       if (outcomes.size > 1) {
         console.log(`\n  UA-dependent: ${url}`);
         for (const e of entries) {
-          console.log(`    ${e.ua.padEnd(8)} ${e.ok ? `OK -> ${e.ip}` : `FAIL -> ${e.error}`}`);
+          console.log(
+            `    ${e.ua.padEnd(8)} ${e.ok ? `OK -> ${e.ip}` : `FAIL -> ${e.error}`}`,
+          );
         }
       }
     }
@@ -177,6 +205,8 @@ if (args.length === 0) {
 } else if (args.length === 1 && args[0] === "--ua-matrix") {
   run(true);
 } else {
-  console.error(`Usage: node scripts/test-services.mjs [--ua-matrix]\n\n  --ua-matrix  check every service under ${UA_MATRIX.length} representative User-Agents (none, curl, gip, chrome, firefox, bot)`);
+  console.error(
+    `Usage: node scripts/test-services.mjs [--ua-matrix]\n\n  --ua-matrix  check every service under ${UA_MATRIX.length} representative User-Agents (none, curl, gip, chrome, firefox, bot)`,
+  );
   process.exit(1);
 }

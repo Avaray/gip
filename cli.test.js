@@ -19,7 +19,10 @@ afterAll(() => {
 });
 
 function runCli(args) {
-  return spawnSync("node", ["cli.mjs", ...args], { encoding: "utf8", timeout: 15000 });
+  return spawnSync("node", ["cli.mjs", ...args], {
+    encoding: "utf8",
+    timeout: 15000,
+  });
 }
 
 // Async variant for tests whose child process talks to the in-process
@@ -30,8 +33,12 @@ function runCliAsync(args) {
     const child = spawn("node", ["cli.mjs", ...args]);
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
     child.on("error", reject);
     child.on("close", (status) => resolve({ status, stdout, stderr }));
   });
@@ -76,10 +83,13 @@ describe("gip CLI arguments", () => {
 
   test("--services with --only-custom-services parses service URLs", () => {
     const res = runCli([
-      "--services", "http://127.0.0.1:9/ip",
+      "--services",
+      "http://127.0.0.1:9/ip",
       "--only-custom-services",
-      "--ensure", "1",
-      "--timeout", "800",
+      "--ensure",
+      "1",
+      "--timeout",
+      "800",
     ]);
     expect(res.status).toBe(1);
     expect(res.stderr).toContain("Couldn't get your IP address.");
@@ -90,10 +100,14 @@ describe("gip CLI arguments", () => {
     const res = await runCliAsync([
       "--json",
       "--only-custom-services",
-      "--services", `${baseUrl}/ip`,
-      "--ensure", "1",
-      "--type", "ipv4",
-      "--timeout", "8000",
+      "--services",
+      `${baseUrl}/ip`,
+      "--ensure",
+      "1",
+      "--type",
+      "ipv4",
+      "--timeout",
+      "8000",
     ]);
     expect(res.status).toBe(0);
     expect(JSON.parse(res.stdout)).toEqual({ ip: "203.0.113.7", type: "ipv4" });
@@ -103,9 +117,12 @@ describe("gip CLI arguments", () => {
     const res = runCli([
       "--json",
       "--only-custom-services",
-      "--services", "http://127.0.0.1:9/ip",
-      "--ensure", "1",
-      "--timeout", "800",
+      "--services",
+      "http://127.0.0.1:9/ip",
+      "--ensure",
+      "1",
+      "--timeout",
+      "800",
     ]);
     expect(res.status).toBe(1);
     const payload = JSON.parse(res.stderr.trim().split("\n")[0]);
@@ -123,10 +140,14 @@ describe("gip CLI arguments", () => {
   test("unreachable services produce a friendly error without technical details", () => {
     const res = runCli([
       "--only-custom-services",
-      "--services", "http://127.0.0.1:9/ip",
-      "--ensure", "1",
-      "--type", "ipv4",
-      "--timeout", "800",
+      "--services",
+      "http://127.0.0.1:9/ip",
+      "--ensure",
+      "1",
+      "--type",
+      "ipv4",
+      "--timeout",
+      "800",
     ]);
     expect(res.status).toBe(1);
     expect(res.stderr).toContain("Couldn't get an IPv4 address.");
@@ -137,10 +158,14 @@ describe("gip CLI arguments", () => {
   test("--verbose appends technical details to the friendly error", () => {
     const res = runCli([
       "--only-custom-services",
-      "--services", "http://127.0.0.1:9/ip",
-      "--ensure", "1",
-      "--type", "ipv4",
-      "--timeout", "800",
+      "--services",
+      "http://127.0.0.1:9/ip",
+      "--ensure",
+      "1",
+      "--type",
+      "ipv4",
+      "--timeout",
+      "800",
       "--verbose",
     ]);
     expect(res.status).toBe(1);
@@ -152,10 +177,15 @@ describe("gip CLI arguments", () => {
   test("not-enough error shows spaced counts and a lower-ensure hint", async () => {
     const res = await runCliAsync([
       "--only-custom-services",
-      "--services", `${baseUrl}/ip`, `${baseUrl}/other`,
-      "--ensure", "2",
-      "--type", "ipv4",
-      "--timeout", "8000",
+      "--services",
+      `${baseUrl}/ip`,
+      `${baseUrl}/other`,
+      "--ensure",
+      "2",
+      "--type",
+      "ipv4",
+      "--timeout",
+      "8000",
     ]);
     expect(res.status).toBe(1);
     expect(res.stderr).toContain("203.0.113.7 (1)");

@@ -37,7 +37,9 @@ try {
   if (ip !== EXPECTED_IP) {
     fail(`expected ${EXPECTED_IP}, got ${ip}`);
   }
-  console.log(`SMOKE OK: gip() returned ${ip} via local server on port ${port}`);
+  console.log(
+    `SMOKE OK: gip() returned ${ip} via local server on port ${port}`,
+  );
 } catch (error) {
   fail(error.message);
 } finally {

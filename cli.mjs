@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-':' //; command -v node >/dev/null 2>&1 && exec node "$0" "$@"; command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; command -v deno >/dev/null 2>&1 && exec deno run --allow-net "$0" "$@"; echo "Error: Please install node, bun, or deno" >&2; exit 1
+":"; //; command -v node >/dev/null 2>&1 && exec node "$0" "$@"; command -v bun >/dev/null 2>&1 && exec bun "$0" "$@"; command -v deno >/dev/null 2>&1 && exec deno run --allow-net "$0" "$@"; echo "Error: Please install node, bun, or deno" >&2; exit 1
 
 import process from "node:process";
 import gip from "./module.mjs";
@@ -63,7 +63,9 @@ function parseArguments(args) {
       if (i + 1 >= args.length) fail("--ensure requires a value");
       const parsed = Number(args[++i]);
       if (!Number.isInteger(parsed) || parsed < 1) {
-        fail(`Invalid value for --ensure: '${args[i]}'. Expected a positive integer.`);
+        fail(
+          `Invalid value for --ensure: '${args[i]}'. Expected a positive integer.`,
+        );
       }
       options.ensure = parsed;
     } else if (args[i] === "--services" || args[i] === "-s") {
@@ -80,21 +82,29 @@ function parseArguments(args) {
       if (i + 1 >= args.length) fail("--type requires a value");
       const typeArg = args[++i].toLowerCase();
       if (!["ipv4", "ipv6", "automatic"].includes(typeArg)) {
-        fail(`Invalid value for --type: '${args[i]}'. Expected "ipv4", "ipv6", or "automatic".`);
+        fail(
+          `Invalid value for --type: '${args[i]}'. Expected "ipv4", "ipv6", or "automatic".`,
+        );
       }
       options.type = typeArg;
     } else if (args[i] === "--timeout") {
       if (i + 1 >= args.length) fail("--timeout requires a value");
       const parsed = Number(args[++i]);
       if (!Number.isFinite(parsed) || parsed <= 0) {
-        fail(`Invalid value for --timeout: '${args[i]}'. Expected a positive number of milliseconds.`);
+        fail(
+          `Invalid value for --timeout: '${args[i]}'. Expected a positive number of milliseconds.`,
+        );
       }
       options.timeout = parsed;
     } else if (args[i] === "--json") {
       options.json = true;
     } else if (args[i] === "--verbose") {
       options.verbose = true;
-    } else if (args[i] === "--no-cache" || args[i] === "--nocache" || args[i] === "-n") {
+    } else if (
+      args[i] === "--no-cache" ||
+      args[i] === "--nocache" ||
+      args[i] === "-n"
+    ) {
       options.noCache = true;
     } else if (args[i] === "--version" || args[i] === "-v") {
       console.log(packageJson.version);
@@ -108,16 +118,19 @@ function parseArguments(args) {
 }
 
 function friendlyErrorLines(error, requestedType) {
-  const unreachable = /ENETUNREACH|EAFNOSUPPORT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT/.test(
-    Array.isArray(error.errors) ? error.errors.join(" ") : ""
-  );
+  const unreachable =
+    /ENETUNREACH|EAFNOSUPPORT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT/.test(
+      Array.isArray(error.errors) ? error.errors.join(" ") : "",
+    );
 
   switch (error.code) {
     case "ERR_GIP_NOT_ENOUGH": {
       const lines = [error.message];
       const counts = Object.values(error.found ?? {});
       if (counts.length > 0) {
-        lines.push(`Try again, or lower --ensure to ${Math.max(...counts)} or less.`);
+        lines.push(
+          `Try again, or lower --ensure to ${Math.max(...counts)} or less.`,
+        );
       }
       return lines;
     }
@@ -159,16 +172,31 @@ let cliOptions = {};
 try {
   cliOptions = parseArguments(process.argv.slice(2));
   const { json, ...gipOptions } = cliOptions;
-  const result = await gip({ ...gipOptions, timeout: cliOptions.timeout ?? 10000, verbose: false });
+  const result = await gip({
+    ...gipOptions,
+    timeout: cliOptions.timeout ?? 10000,
+    verbose: false,
+  });
   if (json) {
-    console.log(JSON.stringify({ ip: result, type: IPv6_regex.test(result) ? "ipv6" : "ipv4" }));
+    console.log(
+      JSON.stringify({
+        ip: result,
+        type: IPv6_regex.test(result) ? "ipv6" : "ipv4",
+      }),
+    );
   } else {
     console.log(result);
   }
 } catch (error) {
   if (jsonMode) {
     const { message, code, name, stack, cause, ...details } = error;
-    console.error(JSON.stringify({ error: message, code: code ?? "ERR_GIP_ERROR", ...details }));
+    console.error(
+      JSON.stringify({
+        error: message,
+        code: code ?? "ERR_GIP_ERROR",
+        ...details,
+      }),
+    );
   } else {
     const lines = friendlyErrorLines(error, cliOptions.type);
     for (const line of lines) console.error(line);

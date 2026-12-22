@@ -87,7 +87,10 @@ const fetchIP = (urlStr, options = {}, redirectsLeft = MAX_REDIRECTS) => {
           }
           settled = true;
           cleanup();
-          fetchIP(next.toString(), options, redirectsLeft - 1).then(resolve, reject);
+          fetchIP(next.toString(), options, redirectsLeft - 1).then(
+            resolve,
+            reject,
+          );
           return;
         }
 
@@ -175,15 +178,25 @@ const gip = async ({
   onError = null,
 } = {}) => {
   if (!Number.isInteger(ensure) || ensure < 1) {
-    throw makeGipError("ERR_GIP_INVALID_ENSURE", `Invalid ensure count: ${ensure}. Expected a positive integer.`, { ensure });
+    throw makeGipError(
+      "ERR_GIP_INVALID_ENSURE",
+      `Invalid ensure count: ${ensure}. Expected a positive integer.`,
+      { ensure },
+    );
   }
   if (!Number.isFinite(timeout) || timeout <= 0) {
-    throw makeGipError("ERR_GIP_INVALID_TIMEOUT", `Invalid timeout: ${timeout}. Expected a positive finite number of milliseconds.`, { timeout });
+    throw makeGipError(
+      "ERR_GIP_INVALID_TIMEOUT",
+      `Invalid timeout: ${timeout}. Expected a positive finite number of milliseconds.`,
+      { timeout },
+    );
   }
 
   const formattedCustomServices = customServices.map((s) => {
     const trimmed = String(s).trim();
-    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed.replace(/^\W+/g, "")}`;
+    return /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed.replace(/^\W+/g, "")}`;
   });
 
   let builtinTasks = [];
@@ -203,11 +216,18 @@ const gip = async ({
     ];
     family = 0;
   } else {
-    throw makeGipError("ERR_GIP_INVALID_TYPE", `Invalid type parameter: ${type}. Expected "ipv4", "ipv6", or "automatic"`, { type });
+    throw makeGipError(
+      "ERR_GIP_INVALID_TYPE",
+      `Invalid type parameter: ${type}. Expected "ipv4", "ipv6", or "automatic"`,
+      { type },
+    );
   }
 
   if (onlyCustomServices && formattedCustomServices.length === 0) {
-    throw makeGipError("ERR_GIP_NO_CUSTOM_SERVICES", `onlyCustomServices requires at least one custom service passed in "services"`);
+    throw makeGipError(
+      "ERR_GIP_NO_CUSTOM_SERVICES",
+      `onlyCustomServices requires at least one custom service passed in "services"`,
+    );
   }
 
   const builtinUrls = new Set(builtinTasks.map((t) => t.url));
@@ -217,7 +237,10 @@ const gip = async ({
 
   const seen = new Set();
   let tasks = [];
-  for (const task of [...(onlyCustomServices ? [] : builtinTasks), ...customTasks]) {
+  for (const task of [
+    ...(onlyCustomServices ? [] : builtinTasks),
+    ...customTasks,
+  ]) {
     const key = `${task.family}:${task.url}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -228,15 +251,25 @@ const gip = async ({
   if (excludedDomains.length > 0) {
     tasks = tasks.filter((task) => {
       const host = hostOf(task.url);
-      return !excludedDomains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+      return !excludedDomains.some(
+        (domain) => host === domain || host.endsWith(`.${domain}`),
+      );
     });
   }
 
   if (tasks.length === 0) {
-    throw makeGipError("ERR_GIP_NO_SERVICES_LEFT", "No services left after applying the exclude filter", { exclude: excludedDomains });
+    throw makeGipError(
+      "ERR_GIP_NO_SERVICES_LEFT",
+      "No services left after applying the exclude filter",
+      { exclude: excludedDomains },
+    );
   }
   if (ensure > tasks.length) {
-    throw makeGipError("ERR_GIP_ENSURE_TOO_LARGE", `Maximum ensure count is ${tasks.length}`, { ensure, maxEnsure: tasks.length });
+    throw makeGipError(
+      "ERR_GIP_ENSURE_TOO_LARGE",
+      `Maximum ensure count is ${tasks.length}`,
+      { ensure, maxEnsure: tasks.length },
+    );
   }
 
   const controller = new AbortController();
@@ -261,8 +294,16 @@ const gip = async ({
         .then((ip) => {
           const trimmedIP = ip.trim();
           let isValid = false;
-          if ((normalizedType === "ipv4" || normalizedType === "automatic") && IPv4_regex.test(trimmedIP)) isValid = true;
-          if ((normalizedType === "ipv6" || normalizedType === "automatic") && IPv6_regex.test(trimmedIP)) isValid = true;
+          if (
+            (normalizedType === "ipv4" || normalizedType === "automatic") &&
+            IPv4_regex.test(trimmedIP)
+          )
+            isValid = true;
+          if (
+            (normalizedType === "ipv6" || normalizedType === "automatic") &&
+            IPv6_regex.test(trimmedIP)
+          )
+            isValid = true;
 
           if (isValid && !isResolved) {
             // Increment count for this IP
@@ -296,33 +337,37 @@ const gip = async ({
             }
           }
           return null;
-        })
+        }),
     );
 
     Promise.allSettled(promises).then(() => {
       if (!isResolved) {
         clearTimeout(timeoutId);
-        const sortedCounts = Array.from(ipCounts.entries()).sort((a, b) => b[1] - a[1]);
-        const ipResults = sortedCounts.map(([ip, count]) => `${ip} (${count})`).join(", ");
+        const sortedCounts = Array.from(ipCounts.entries()).sort(
+          (a, b) => b[1] - a[1],
+        );
+        const ipResults = sortedCounts
+          .map(([ip, count]) => `${ip} (${count})`)
+          .join(", ");
 
         let structuredError;
         if (ipResults) {
           structuredError = makeGipError(
             "ERR_GIP_NOT_ENOUGH",
             `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`,
-            { ensure, found: Object.fromEntries(sortedCounts), errors }
+            { ensure, found: Object.fromEntries(sortedCounts), errors },
           );
         } else if (timedOut) {
           structuredError = makeGipError(
             "ERR_GIP_TIMEOUT",
             `No valid IP addresses found within ${timeout}ms timeout`,
-            { timeout, errors }
+            { timeout, errors },
           );
         } else {
           structuredError = makeGipError(
             "ERR_GIP_NO_VALID_IP",
             `No valid IP addresses found. All services failed${errors.length > 0 ? `: ${errors.slice(0, 3).join("; ")}` : ""}`,
-            { errors }
+            { errors },
           );
         }
 
