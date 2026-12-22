@@ -34,6 +34,7 @@ export default {
     "https://simpip.com/",
     "https://v4.ident.me",
     "https://wgetip.com",
+    "https://whatismyiper.com/ip",
     "https://wtfismyip.com/text",
     "https://www.trackip.net/ip",
     "https://www.uc.cn/ip",
@@ -68,6 +69,7 @@ export default {
     "https://v6.ipinfo.io/ip",
     "https://v6.ident.me",
     "https://whatismyip.akamai.com/",
+    "https://whatismyiper.com/ip",
     "https://wgetip.com/",
   ],
 };
