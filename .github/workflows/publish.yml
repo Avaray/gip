@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to publish (e.g. 1.2.0, 2.0.0-beta.1). Leave empty to use version from package.json.'
+        description: "Version to publish (e.g. 1.2.0, 2.0.0-beta.1). Leave empty to use version from package.json."
         required: false
-        default: ''
+        default: ""
 
 permissions:
   contents: read
@@ -77,8 +77,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
 
       # 3. Setup Bun (Lightning fast package manager)
       - name: Setup Bun
