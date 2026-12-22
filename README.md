@@ -54,6 +54,20 @@ try {
 }
 ```
 
+**Module options**
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `services` | `string[]` | built-ins merged | Custom echo-service URLs |
+| `onlyCustomServices` | `boolean` | `false` | Use only `services` |
+| `exclude` | `string[]` | — | Drop services by domain |
+| `ensure` | `number` | `3` | Agreeing answers required |
+| `timeout` | `number` | `10000` | Global timeout, ms |
+| `type` | `"ipv4" \| "ipv6" \| "automatic"` | `"automatic"` | Address family to fetch |
+| `noCache` | `boolean` | `false` | Cache-busting query parameter |
+| `verbose` | `boolean` | `true` | Log failed services to stderr |
+| `onError` | `function` | — | Per-service failure callback |
+
 ## [CLI](https://en.wikipedia.org/wiki/Command-line_interface) installation
 
 ```sh
@@ -94,6 +108,21 @@ gip --exclude "icanhazip.com"
 gip --help
 # show all available flags
 ```
+
+**CLI options**
+
+| Flag | Default | Description |
+|---|---|---|
+| `--ensure`, `-e` | `3` | Agreeing answers required |
+| `--type`, `-t` | `automatic` | `ipv4`, `ipv6`, or `automatic` |
+| `--timeout` | `10000` | Global timeout, ms |
+| `--services`, `-s` | — | Add service URLs |
+| `--only-custom-services` | off | Use only `--services` |
+| `--exclude` | — | Drop services by domain |
+| `--no-cache`, `--nocache`, `-n` | off | Cache-busting query parameter |
+| `--json` | off | JSON output, errors on stderr |
+| `--version`, `-v` | — | Print version and exit |
+| `--help`, `-h` | — | Print usage and exit |
 
 ## [CLI](https://en.wikipedia.org/wiki/Command-line_interface) usage without installation
 
