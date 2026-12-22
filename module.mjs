@@ -303,7 +303,7 @@ const gip = async ({
       if (!isResolved) {
         clearTimeout(timeoutId);
         const ipResults = Array.from(ipCounts.entries())
-          .map(([ip, count]) => `${ip}(${count})`)
+          .map(([ip, count]) => `${ip} (${count})`)
           .join(", ");
 
         let structuredError;

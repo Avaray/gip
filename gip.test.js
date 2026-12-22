@@ -320,6 +320,7 @@ describe("gip module", () => {
     }).catch((e) => e);
     expect(err.code).toBe("ERR_GIP_NOT_ENOUGH");
     expect(err.found).toEqual({ "5.5.5.5": 1, "1.2.3.4": 1 });
+    expect(err.message).toMatch(/5\.5\.5\.5 \(1\)/);
   });
 
   // --- onError callback ---
