@@ -1,14 +1,28 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach } from "bun:test";
+import http from "node:http";
 import gip, { services as exportedServices } from "./module.mjs";
 import defaultServices from "./services.mjs";
 
 describe("gip module", () => {
   let server;
+  let brokenServer;
+  let brokenBase;
   let requestCount = 0;
   const originalIpv4 = [...defaultServices.ipv4];
   const originalIpv6 = [...defaultServices.ipv6];
 
-  beforeAll(() => {
+  beforeAll(async () => {
+    // Separate node:http server for premature-close tests: destroying the
+    // socket server-side simulates a broken response without Bun logging
+    // a stream error to the console (which pollutes CI output).
+    brokenServer = http.createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.write("1.2.3");
+      setTimeout(() => req.socket.destroy(), 10);
+    });
+    await new Promise((resolve) => brokenServer.listen(0, "127.0.0.1", resolve));
+    brokenBase = `http://127.0.0.1:${brokenServer.address().port}`;
+
     server = Bun.serve({
       port: 0,
       async fetch(req) {
@@ -20,6 +34,10 @@ describe("gip module", () => {
           return new Response("1.2.3.4");
         }
         if (url.pathname === "/ipv4") {
+          return new Response("5.5.5.5");
+        }
+        if (url.pathname === "/ipv4-slow") {
+          await Bun.sleep(100);
           return new Response("5.5.5.5");
         }
         if (url.pathname === "/ipv6") {
@@ -46,17 +64,6 @@ describe("gip module", () => {
           await Bun.sleep(5000);
           return new Response("1.2.3.4");
         }
-        if (url.pathname === "/broken") {
-          // Stream errors out mid-response (premature close from the client side)
-          return new Response(
-            new ReadableStream({
-              start(controller) {
-                controller.enqueue(new TextEncoder().encode("1.2.3"));
-                controller.error(new Error("boom"));
-              },
-            })
-          );
-        }
         if (url.pathname === "/big") {
           return new Response("1.2.3.4" + "x".repeat(500));
         }
@@ -81,8 +88,10 @@ describe("gip module", () => {
     defaultServices.ipv4.push(...originalIpv4);
     defaultServices.ipv6.push(...originalIpv6);
     server.stop(true);
+    brokenServer.close();
   });
 
+  const getBrokenUrl = (path) => `${brokenBase}${path}`;
   const getUrl = (path) => `http://localhost:${server.port}${path}`;
   const getUrlIp = (path) => `http://127.0.0.1:${server.port}${path}`;
 
@@ -238,7 +247,7 @@ describe("gip module", () => {
 
   test("should not hang when the response stream breaks mid-body", async () => {
     await expect(
-      gip({ services: [getUrl("/broken")], ensure: 1, timeout: 3000, verbose: false })
+      gip({ services: [getBrokenUrl("/broken")], ensure: 1, timeout: 3000, verbose: false })
     ).rejects.toThrow(/No valid IP addresses found/);
   }, 4000);
 
@@ -318,7 +327,7 @@ describe("gip module", () => {
   test("onError is notified about failed services while others succeed", async () => {
     const events = [];
     const ip = await gip({
-      services: [getUrl("/broken"), getUrl("/ipv4")],
+      services: [getBrokenUrl("/broken"), getUrl("/ipv4-slow")],
       ensure: 1,
       type: "ipv4",
       timeout: 3000,
