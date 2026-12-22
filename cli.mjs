@@ -3,7 +3,10 @@
 
 import process from "node:process";
 import gip from "./module.mjs";
+import { IPv6_regex } from "./ip-regex.mjs";
 import packageJson from "./package.json" with { type: "json" };
+
+const jsonMode = process.argv.includes("--json");
 
 function printUsage(stream = process.stdout) {
   stream.write(`Usage: gip [options]
@@ -17,14 +20,21 @@ Options:
   --only-custom-services        Use only the services passed via --services
   --exclude <domain...>         Skip services whose domain matches (subdomains included)
   --no-cache, --nocache, -n     Append a cache-busting parameter to every request
+  --json                        Machine-readable JSON output (errors as JSON on stderr)
   --version, -v                 Print version and exit
   --help, -h                    Print this help and exit
+
+Exit codes: 0 on success, 1 on usage errors and runtime failures.
 `);
 }
 
 function fail(message) {
-  console.error(`Error: ${message}`);
-  printUsage(process.stderr);
+  if (jsonMode) {
+    console.error(JSON.stringify({ error: message, code: "ERR_GIP_USAGE" }));
+  } else {
+    console.error(`Error: ${message}`);
+    printUsage(process.stderr);
+  }
   process.exit(1);
 }
 
@@ -79,6 +89,8 @@ function parseArguments(args) {
         fail(`Invalid value for --timeout: '${args[i]}'. Expected a positive number of milliseconds.`);
       }
       options.timeout = parsed;
+    } else if (args[i] === "--json") {
+      options.json = true;
     } else if (args[i] === "--no-cache" || args[i] === "--nocache" || args[i] === "-n") {
       options.noCache = true;
     } else if (args[i] === "--version" || args[i] === "-v") {
@@ -94,9 +106,19 @@ function parseArguments(args) {
 
 try {
   const options = parseArguments(process.argv.slice(2));
-  const result = await gip({ ...options, timeout: options.timeout ?? 10000, verbose: false });
-  console.log(result);
+  const { json, ...gipOptions } = options;
+  const result = await gip({ ...gipOptions, timeout: options.timeout ?? 10000, verbose: false });
+  if (json) {
+    console.log(JSON.stringify({ ip: result, type: IPv6_regex.test(result) ? "ipv6" : "ipv4" }));
+  } else {
+    console.log(result);
+  }
 } catch (error) {
-  console.error(error.message);
+  if (jsonMode) {
+    const { message, code, name, stack, cause, ...details } = error;
+    console.error(JSON.stringify({ error: message, code: code ?? "ERR_GIP_ERROR", ...details }));
+  } else {
+    console.error(error.message);
+  }
   process.exitCode = 1;
 }
