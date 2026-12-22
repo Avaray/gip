@@ -40,17 +40,16 @@ jobs:
         id: version_check
         run: |
           LOCAL_VERSION=$(jq -r '.version' package.json)
-          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://registry.npmjs.org/gip/$LOCAL_VERSION)
-          if [ "$HTTP_STATUS" = "000" ]; then
-            echo "Failed to reach the NPM registry while checking version $LOCAL_VERSION." >&2
-            exit 1
-          fi
+          HTTP_STATUS=$(curl -s --retry 3 --retry-delay 5 --max-time 20 -o /dev/null -w "%{http_code}" https://registry.npmjs.org/gip/$LOCAL_VERSION)
           if [ "$HTTP_STATUS" = "200" ]; then
             echo "Version $LOCAL_VERSION is already published. Skipping."
             echo "should_publish=false" >> $GITHUB_OUTPUT
-          else
+          elif [ "$HTTP_STATUS" = "404" ]; then
             echo "Version $LOCAL_VERSION is new. Proceeding..."
             echo "should_publish=true" >> $GITHUB_OUTPUT
+          else
+            echo "Unexpected HTTP $HTTP_STATUS while checking version $LOCAL_VERSION in the NPM registry." >&2
+            exit 1
           fi
 
   publish:
@@ -79,7 +78,13 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: "1.5.0"
+
+      # 3b. Setup Deno for the runtime smoke gate below
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: "v2.9.10"
 
       # 4. Install dependencies using Bun
       - name: Install Dependencies
@@ -90,6 +95,18 @@ jobs:
       # GitHub Actions runners do not have IPv6 connectivity.
       - name: Run Test Suite
         run: bun test gip.test.js cli.test.js
+
+      # 5b. Node.js and Deno smoke gates: a failure here aborts the release
+      # before anything is published, just like the Bun test suite above.
+      - name: Node.js Smoke Test
+        run: |
+          node cli.mjs --version
+          node scripts/smoke.mjs
+
+      - name: Deno Smoke Test
+        run: |
+          deno run --allow-net cli.mjs --version
+          deno run --allow-net scripts/smoke.mjs
 
       # 6. Publish to NPM
       # For prerelease versions (e.g. 2.0.0-beta.1, 2.0.0-rc.0), the tag is
@@ -112,3 +129,42 @@ jobs:
           else
             npm publish --provenance --access public
           fi
+
+      # 7. Verify the published tarball: wait for the registry to pick up the
+      # new version, download it fresh, and round-trip a local IP through it.
+      - name: Verify Published Package
+        run: |
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          FOUND=0
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 20 "https://registry.npmjs.org/gip/$LOCAL_VERSION" -o /tmp/gip-version.json; then
+              FOUND=1
+              break
+            fi
+            echo "Registry has not picked up $LOCAL_VERSION yet (attempt $attempt), waiting..."
+            sleep 10
+          done
+          if [ "$FOUND" != "1" ]; then
+            echo "Version $LOCAL_VERSION never appeared in the NPM registry." >&2
+            exit 1
+          fi
+          TARBALL_URL=$(jq -r '.dist.tarball' /tmp/gip-version.json)
+          mkdir -p /tmp/gip-verify && cd /tmp/gip-verify
+          curl -fsSL --retry 3 -o gip.tgz "$TARBALL_URL"
+          tar xzf gip.tgz
+          node package/cli.mjs --version
+          cat > verify.mjs <<'EOF'
+          import http from "node:http";
+          import gip from "./package/module.mjs";
+          const server = http.createServer((req, res) => {
+            res.writeHead(200, { "content-type": "text/plain" });
+            res.end("203.0.113.7\n");
+          });
+          await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+          const base = `http://127.0.0.1:${server.address().port}`;
+          const ip = await gip({ services: [`${base}/a`, `${base}/b`], onlyCustomServices: true, ensure: 2, timeout: 5000, verbose: false });
+          server.close();
+          if (ip !== "203.0.113.7") { console.error("VERIFY FAIL", ip); process.exit(1); }
+          console.log("VERIFY OK", ip);
+          EOF
+          node verify.mjs
