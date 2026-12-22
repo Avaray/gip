@@ -323,6 +323,17 @@ describe("gip module", () => {
     expect(err.message).toMatch(/5\.5\.5\.5 \(1\)/);
   });
 
+  test("not-enough error lists addresses from most to least confirmed", async () => {
+    const err = await gip({
+      services: [getUrl("/ipv4?1"), getUrl("/ipv4?2"), getUrl("/")],
+      ensure: 3,
+      timeout: 2000,
+      verbose: false,
+    }).catch((e) => e);
+    expect(err.code).toBe("ERR_GIP_NOT_ENOUGH");
+    expect(err.message.indexOf("5.5.5.5 (2)")).toBeLessThan(err.message.indexOf("1.2.3.4 (1)"));
+  });
+
   // --- onError callback ---
 
   test("onError is notified about failed services while others succeed", async () => {

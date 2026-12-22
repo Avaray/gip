@@ -302,16 +302,15 @@ const gip = async ({
     Promise.allSettled(promises).then(() => {
       if (!isResolved) {
         clearTimeout(timeoutId);
-        const ipResults = Array.from(ipCounts.entries())
-          .map(([ip, count]) => `${ip} (${count})`)
-          .join(", ");
+        const sortedCounts = Array.from(ipCounts.entries()).sort((a, b) => b[1] - a[1]);
+        const ipResults = sortedCounts.map(([ip, count]) => `${ip} (${count})`).join(", ");
 
         let structuredError;
         if (ipResults) {
           structuredError = makeGipError(
             "ERR_GIP_NOT_ENOUGH",
             `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`,
-            { ensure, found: Object.fromEntries(ipCounts), errors }
+            { ensure, found: Object.fromEntries(sortedCounts), errors }
           );
         } else if (timedOut) {
           structuredError = makeGipError(
