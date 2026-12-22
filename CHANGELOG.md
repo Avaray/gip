@@ -5,13 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.3.0] - 2026-12-22
+
+### Added
+- **CLI `--verbose` flag**: shows the technical error details behind the short plain-language failure summary.
 
 ### Changed
 - CLI failures now print short plain-language explanations with a suggested remedy instead of raw connection errors; technical details remain available with `--verbose` (or `--json`).
+- **NPM keywords** aligned with the GitHub repository topics.
 
 ### Fixed
-- Not-enough confirmation counts in error messages are now spaced (`1.2.3.4 (62)`).
+- Not-enough confirmation counts in error messages are now spaced (`1.2.3.4 (62)`) and listed from most to least confirmed.
 
 ## [4.2.0] - 2026-12-22
 
