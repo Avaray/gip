@@ -21,9 +21,9 @@ jobs:
           bun-version: "1.5.0"
 
       # Unit + CLI tests only; integration tests need a real network
-      # (and IPv6), so they stay opt-in via `bun test gip.integration`.
+      # (and IPv6), so they stay opt-in via `bun test tests/gip.integration.test.js`.
       - name: Run Test Suite
-        run: bun test gip.test.js cli.test.js
+        run: bun test tests/gip.test.js tests/cli.test.js
 
   node-smoke:
     name: Smoke tests (Node.js)

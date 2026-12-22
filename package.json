@@ -4,7 +4,7 @@
     "gip": "cli.mjs"
   },
   "scripts": {
-    "test": "bun test gip.test.js cli.test.js",
+    "test": "bun test tests/gip.test.js tests/cli.test.js",
     "test:services": "node scripts/test-services.mjs"
   },
   "bugs": {

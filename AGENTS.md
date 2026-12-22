@@ -15,8 +15,8 @@ Instructions for AI coding agents working in this repository. Human docs live in
 - `module.d.ts` — TypeScript types; `Options` and `services` are exported.
 - `scripts/smoke.mjs` — loopback smoke test runnable under Node and Deno in CI.
 - `scripts/test-services.mjs` — diagnostics against the _real_ service lists. Default mode uses a curl User-Agent; `--ua-matrix` sweeps six representative agents.
-- `gip.test.js` / `cli.test.js` — Bun tests with a local mock server (offline-safe).
-- `gip.integration.test.js` — real-network tests. Manual only; skipped when `CI` is set.
+- `tests/gip.test.js` / `tests/cli.test.js` — Bun tests with a local mock server (offline-safe).
+- `tests/gip.integration.test.js` — real-network tests. Manual only; skipped when `CI` is set.
 
 ## Commands
 
@@ -25,7 +25,7 @@ Instructions for AI coding agents working in this repository. Human docs live in
 - Deno smoke: `deno run --allow-net scripts/smoke.mjs`
 - Service health (needs internet, hits every listed service): `npm run test:services`
 - UA sweep (hits every service 6 times — run manually and rarely; can trigger rate limits): `npm run test:services -- --ua-matrix`
-- Integration tests (need internet and, for IPv6 cases, a machine with public IPv6): `bun test gip.integration.test.js`
+- Integration tests (need internet and, for IPv6 cases, a machine with public IPv6): `bun test tests/gip.integration.test.js`
 
 ## Invariants — do not break
 

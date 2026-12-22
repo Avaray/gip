@@ -1,6 +1,9 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync, spawn } from "node:child_process";
 import http from "node:http";
+import { fileURLToPath } from "node:url";
+
+const cliPath = fileURLToPath(new URL("../cli.mjs", import.meta.url));
 
 let server;
 let baseUrl;
@@ -19,7 +22,7 @@ afterAll(() => {
 });
 
 function runCli(args) {
-  return spawnSync("node", ["cli.mjs", ...args], {
+  return spawnSync("node", [cliPath, ...args], {
     encoding: "utf8",
     timeout: 15000,
   });
@@ -30,7 +33,7 @@ function runCli(args) {
 // server could never answer.
 function runCliAsync(args) {
   return new Promise((resolve, reject) => {
-    const child = spawn("node", ["cli.mjs", ...args]);
+    const child = spawn("node", [cliPath, ...args]);
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {

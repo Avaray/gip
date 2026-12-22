@@ -96,7 +96,7 @@ jobs:
       # Integration tests (gip.integration.test.js) are excluded here because
       # GitHub Actions runners do not have IPv6 connectivity.
       - name: Run Test Suite
-        run: bun test gip.test.js cli.test.js
+        run: bun test tests/gip.test.js tests/cli.test.js
 
       # 4b. Node.js and Deno smoke gates: a failure here aborts the release
       # before anything is published, just like the Bun test suite above.

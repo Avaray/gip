@@ -7,8 +7,8 @@ import {
   beforeEach,
 } from "bun:test";
 import http from "node:http";
-import gip, { services as exportedServices } from "./module.mjs";
-import defaultServices from "./services.mjs";
+import gip, { services as exportedServices } from "../module.mjs";
+import defaultServices from "../services.mjs";
 
 describe("gip module", () => {
   let server;
