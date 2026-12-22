@@ -69,6 +69,7 @@ export default {
     "https://v6.ipinfo.io/ip",
     "https://v6.ident.me",
     "https://whatismyip.akamai.com/",
+    "https://whatismyiper.com/ip",
     "https://wgetip.com/",
   ],
 };
