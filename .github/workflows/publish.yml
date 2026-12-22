@@ -13,6 +13,9 @@ on:
         required: false
         default: ''
 
+permissions:
+  contents: read
+
 jobs:
   check-version:
     name: Check Version
@@ -27,7 +30,9 @@ jobs:
       # 2. If triggered manually with a version input, bump package.json version
       - name: Bump Version (manual trigger only)
         if: github.event_name == 'workflow_dispatch' && inputs.version != ''
-        run: npm version ${{ inputs.version }} --no-git-tag-version --allow-same-version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: npm version "$INPUT_VERSION" --no-git-tag-version --allow-same-version
 
       # 3. Check if version already exists on NPM via HTTP (no Node.js setup needed,
       # jq and curl are pre-installed on all GitHub Actions ubuntu runners).
@@ -36,6 +41,10 @@ jobs:
         run: |
           LOCAL_VERSION=$(jq -r '.version' package.json)
           HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://registry.npmjs.org/gip/$LOCAL_VERSION)
+          if [ "$HTTP_STATUS" = "000" ]; then
+            echo "Failed to reach the NPM registry while checking version $LOCAL_VERSION." >&2
+            exit 1
+          fi
           if [ "$HTTP_STATUS" = "200" ]; then
             echo "Version $LOCAL_VERSION is already published. Skipping."
             echo "should_publish=false" >> $GITHUB_OUTPUT
@@ -80,7 +89,7 @@ jobs:
       # Integration tests (gip.integration.test.js) are excluded here because
       # GitHub Actions runners do not have IPv6 connectivity.
       - name: Run Test Suite
-        run: bun test gip.test
+        run: bun test gip.test.js cli.test.js
 
       # 6. Publish to NPM
       # For prerelease versions (e.g. 2.0.0-beta.1, 2.0.0-rc.0), the tag is
