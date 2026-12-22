@@ -121,6 +121,7 @@ gip --help
 | `--exclude` | — | Drop services by domain |
 | `--no-cache`, `--nocache`, `-n` | off | Cache-busting query parameter |
 | `--json` | off | JSON output, errors on stderr |
+| `--verbose` | off | Show technical error details |
 | `--version`, `-v` | — | Print version and exit |
 | `--help`, `-h` | — | Print usage and exit |
 

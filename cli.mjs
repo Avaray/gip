@@ -21,6 +21,7 @@ Options:
   --exclude <domain...>         Skip services whose domain matches (subdomains included)
   --no-cache, --nocache, -n     Append a cache-busting parameter to every request
   --json                        Machine-readable JSON output (errors as JSON on stderr)
+  --verbose                     Show technical error details on failure
   --version, -v                 Print version and exit
   --help, -h                    Print this help and exit
 
@@ -91,6 +92,8 @@ function parseArguments(args) {
       options.timeout = parsed;
     } else if (args[i] === "--json") {
       options.json = true;
+    } else if (args[i] === "--verbose") {
+      options.verbose = true;
     } else if (args[i] === "--no-cache" || args[i] === "--nocache" || args[i] === "-n") {
       options.noCache = true;
     } else if (args[i] === "--version" || args[i] === "-v") {
@@ -104,10 +107,59 @@ function parseArguments(args) {
   return options;
 }
 
+function friendlyErrorLines(error, requestedType) {
+  const unreachable = /ENETUNREACH|EAFNOSUPPORT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT/.test(
+    Array.isArray(error.errors) ? error.errors.join(" ") : ""
+  );
+
+  switch (error.code) {
+    case "ERR_GIP_NOT_ENOUGH": {
+      const lines = [error.message];
+      const counts = Object.values(error.found ?? {});
+      if (counts.length > 0) {
+        lines.push(`Try again, or lower --ensure to ${Math.max(...counts)} or less.`);
+      }
+      return lines;
+    }
+    case "ERR_GIP_TIMEOUT":
+      return [
+        `Couldn't get your IP address within ${error.timeout}ms.`,
+        "Services may be slow or unreachable. Try again, increase --timeout, or lower --ensure.",
+      ];
+    case "ERR_GIP_NO_VALID_IP": {
+      if (requestedType === "ipv6" && unreachable) {
+        return [
+          "Couldn't get an IPv6 address.",
+          "This machine may not have IPv6 connectivity. Check your network, or try: gip --type ipv4",
+        ];
+      }
+      if (requestedType === "ipv4" && unreachable) {
+        return [
+          "Couldn't get an IPv4 address.",
+          "This machine may not have network connectivity. Check your connection and try again.",
+        ];
+      }
+      if (unreachable) {
+        return [
+          "Couldn't get your IP address.",
+          "Check your internet connection and try again.",
+        ];
+      }
+      return [
+        "Couldn't get your IP address.",
+        "All services failed to answer. Try again in a moment.",
+      ];
+    }
+    default:
+      return [error.message];
+  }
+}
+
+let cliOptions = {};
 try {
-  const options = parseArguments(process.argv.slice(2));
-  const { json, ...gipOptions } = options;
-  const result = await gip({ ...gipOptions, timeout: options.timeout ?? 10000, verbose: false });
+  cliOptions = parseArguments(process.argv.slice(2));
+  const { json, ...gipOptions } = cliOptions;
+  const result = await gip({ ...gipOptions, timeout: cliOptions.timeout ?? 10000, verbose: false });
   if (json) {
     console.log(JSON.stringify({ ip: result, type: IPv6_regex.test(result) ? "ipv6" : "ipv4" }));
   } else {
@@ -118,7 +170,11 @@ try {
     const { message, code, name, stack, cause, ...details } = error;
     console.error(JSON.stringify({ error: message, code: code ?? "ERR_GIP_ERROR", ...details }));
   } else {
-    console.error(error.message);
+    const lines = friendlyErrorLines(error, cliOptions.type);
+    for (const line of lines) console.error(line);
+    if (cliOptions.verbose && lines[0] !== error.message) {
+      console.error(`Details: ${error.message}`);
+    }
   }
   process.exitCode = 1;
 }

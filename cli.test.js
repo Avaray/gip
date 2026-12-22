@@ -8,7 +8,7 @@ let baseUrl;
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/plain" });
-    res.end("203.0.113.7\n");
+    res.end(req.url.startsWith("/other") ? "198.51.100.9\n" : "203.0.113.7\n");
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -82,7 +82,7 @@ describe("gip CLI arguments", () => {
       "--timeout", "800",
     ]);
     expect(res.status).toBe(1);
-    expect(res.stderr).toContain("No valid IP addresses found");
+    expect(res.stderr).toContain("Couldn't get your IP address.");
     expect(res.stderr).not.toContain("is not defined");
   });
 
@@ -119,6 +119,49 @@ describe("gip CLI arguments", () => {
     const payload = JSON.parse(res.stderr.trim().split("\n")[0]);
     expect(payload.code).toBe("ERR_GIP_USAGE");
   });
+
+  test("unreachable services produce a friendly error without technical details", () => {
+    const res = runCli([
+      "--only-custom-services",
+      "--services", "http://127.0.0.1:9/ip",
+      "--ensure", "1",
+      "--type", "ipv4",
+      "--timeout", "800",
+    ]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("Couldn't get an IPv4 address.");
+    expect(res.stderr).toContain("may not have network connectivity");
+    expect(res.stderr).not.toContain("ECONNREFUSED");
+  });
+
+  test("--verbose appends technical details to the friendly error", () => {
+    const res = runCli([
+      "--only-custom-services",
+      "--services", "http://127.0.0.1:9/ip",
+      "--ensure", "1",
+      "--type", "ipv4",
+      "--timeout", "800",
+      "--verbose",
+    ]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("Couldn't get an IPv4 address.");
+    expect(res.stderr).toContain("Details:");
+    expect(res.stderr).toContain("ECONNREFUSED");
+  });
+
+  test("not-enough error shows spaced counts and a lower-ensure hint", async () => {
+    const res = await runCliAsync([
+      "--only-custom-services",
+      "--services", `${baseUrl}/ip`, `${baseUrl}/other`,
+      "--ensure", "2",
+      "--type", "ipv4",
+      "--timeout", "8000",
+    ]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("203.0.113.7 (1)");
+    expect(res.stderr).toContain("198.51.100.9 (1)");
+    expect(res.stderr).toContain("lower --ensure to 1 or less");
+  }, 10000);
 
   test("--only-custom-services without --services exits 1", () => {
     const res = runCli(["--only-custom-services"]);

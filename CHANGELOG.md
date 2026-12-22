@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- CLI failures now print short plain-language explanations with a suggested remedy instead of raw connection errors; technical details remain available with `--verbose` (or `--json`).
+
+### Fixed
+- Not-enough confirmation counts in error messages are now spaced (`1.2.3.4 (62)`).
+
 ## [4.2.0] - 2026-12-22
 
 ### Added
