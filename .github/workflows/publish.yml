@@ -108,6 +108,28 @@ jobs:
           deno run --allow-net cli.mjs --version
           deno run --allow-net scripts/smoke.mjs
 
+      # 5c. Trim CHANGELOG.md to the header plus the section for the version
+      # being published. The repo file keeps full history; only this trimmed
+      # copy (runner-only, never committed back) goes into the tarball.
+      # Fails the release when the version has no CHANGELOG section yet.
+      - name: Trim Changelog
+        run: |
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          awk -v ver="$LOCAL_VERSION" '
+            BEGIN { inheader = 1 }
+            /^## \[/ {
+              inheader = 0
+              if (index($0, "## [" ver "]") == 1) { found = 1; print; next }
+              if (found) exit
+              next
+            }
+            { if (inheader || found) print }
+            END { if (!found) exit 1 }
+          ' CHANGELOG.md > /tmp/CHANGELOG.trimmed || { echo "No CHANGELOG.md section for version $LOCAL_VERSION; add one before releasing." >&2; exit 1; }
+          cp /tmp/CHANGELOG.trimmed CHANGELOG.md
+          echo "Trimmed CHANGELOG.md for version $LOCAL_VERSION:"
+          cat CHANGELOG.md
+
       # 6. Publish to NPM
       # For prerelease versions (e.g. 2.0.0-beta.1, 2.0.0-rc.0), the tag is
       # automatically extracted from the version string and passed via --tag.

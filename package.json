@@ -23,7 +23,8 @@
     "module.d.ts",
     "cli.mjs",
     "services.mjs",
-    "ip-regex.mjs"
+    "ip-regex.mjs",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=20.10.0"
