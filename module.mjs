@@ -3,11 +3,20 @@ import https from "node:https";
 import services from "./services.mjs";
 import { IPv4_regex, IPv6_regex } from "./ip-regex.mjs";
 
+export { services };
+
 // IP echo responses are tiny plain text (max 45 chars for IPv6). Anything
 // far beyond that is not an IP answer — fail the service instead of
 // accumulating an unbounded stream into memory.
 const MAX_RESPONSE_LENGTH = 128;
 const MAX_REDIRECTS = 5;
+
+const makeGipError = (code, message, details = {}) => {
+  const err = new Error(message);
+  err.code = code;
+  Object.assign(err, details);
+  return err;
+};
 
 const makeAbortError = () => {
   if (typeof DOMException === "function") {
@@ -163,12 +172,13 @@ const gip = async ({
   noCache = false,
   onlyCustomServices = false,
   exclude = [],
+  onError = null,
 } = {}) => {
   if (!Number.isInteger(ensure) || ensure < 1) {
-    throw new Error(`Invalid ensure count: ${ensure}. Expected a positive integer.`);
+    throw makeGipError("ERR_GIP_INVALID_ENSURE", `Invalid ensure count: ${ensure}. Expected a positive integer.`, { ensure });
   }
   if (!Number.isFinite(timeout) || timeout <= 0) {
-    throw new Error(`Invalid timeout: ${timeout}. Expected a positive finite number of milliseconds.`);
+    throw makeGipError("ERR_GIP_INVALID_TIMEOUT", `Invalid timeout: ${timeout}. Expected a positive finite number of milliseconds.`, { timeout });
   }
 
   const formattedCustomServices = customServices.map((s) => {
@@ -193,11 +203,11 @@ const gip = async ({
     ];
     family = 0;
   } else {
-    throw new Error(`Invalid type parameter: ${type}. Expected "ipv4", "ipv6", or "automatic"`);
+    throw makeGipError("ERR_GIP_INVALID_TYPE", `Invalid type parameter: ${type}. Expected "ipv4", "ipv6", or "automatic"`, { type });
   }
 
   if (onlyCustomServices && formattedCustomServices.length === 0) {
-    throw new Error(`onlyCustomServices requires at least one custom service passed in "services"`);
+    throw makeGipError("ERR_GIP_NO_CUSTOM_SERVICES", `onlyCustomServices requires at least one custom service passed in "services"`);
   }
 
   const builtinUrls = new Set(builtinTasks.map((t) => t.url));
@@ -223,9 +233,11 @@ const gip = async ({
   }
 
   if (tasks.length === 0) {
-    throw new Error("No services left after applying the exclude filter");
+    throw makeGipError("ERR_GIP_NO_SERVICES_LEFT", "No services left after applying the exclude filter", { exclude: excludedDomains });
   }
-  if (ensure > tasks.length) throw new Error(`Maximum ensure count is ${tasks.length}`);
+  if (ensure > tasks.length) {
+    throw makeGipError("ERR_GIP_ENSURE_TOO_LARGE", `Maximum ensure count is ${tasks.length}`, { ensure, maxEnsure: tasks.length });
+  }
 
   const controller = new AbortController();
   const signal = controller.signal;
@@ -275,6 +287,13 @@ const gip = async ({
             if (errors.length < 50 && !errors.includes(err.message)) {
               errors.push(err.message);
             }
+            if (typeof onError === "function") {
+              try {
+                onError({ url, error: err });
+              } catch {
+                // Listener errors must not break resolution.
+              }
+            }
           }
           return null;
         })
@@ -287,16 +306,28 @@ const gip = async ({
           .map(([ip, count]) => `${ip}(${count})`)
           .join(", ");
 
-        let errorMessage;
+        let structuredError;
         if (ipResults) {
-          errorMessage = `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`;
+          structuredError = makeGipError(
+            "ERR_GIP_NOT_ENOUGH",
+            `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`,
+            { ensure, found: Object.fromEntries(ipCounts), errors }
+          );
         } else if (timedOut) {
-          errorMessage = `No valid IP addresses found within ${timeout}ms timeout`;
+          structuredError = makeGipError(
+            "ERR_GIP_TIMEOUT",
+            `No valid IP addresses found within ${timeout}ms timeout`,
+            { timeout, errors }
+          );
         } else {
-          errorMessage = `No valid IP addresses found. All services failed${errors.length > 0 ? `: ${errors.slice(0, 3).join("; ")}` : ""}`;
+          structuredError = makeGipError(
+            "ERR_GIP_NO_VALID_IP",
+            `No valid IP addresses found. All services failed${errors.length > 0 ? `: ${errors.slice(0, 3).join("; ")}` : ""}`,
+            { errors }
+          );
         }
 
-        reject(new Error(errorMessage));
+        reject(structuredError);
       }
     });
   });

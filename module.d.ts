@@ -1,4 +1,14 @@
 /**
+ * A single failed service request, delivered to the `onError` callback.
+ */
+export interface ServiceFetchError {
+  /** The service URL that failed. */
+  url: string;
+  /** The underlying fetch error. */
+  error: Error;
+}
+
+/**
  * Configuration options for the GIP module.
  */
 export interface Options {
@@ -45,6 +55,12 @@ export interface Options {
   verbose?: boolean;
 
   /**
+   * Called once per failed service request with `{ url, error }`.
+   * Listener exceptions are swallowed so they cannot break resolution.
+   */
+  onError?: (event: ServiceFetchError) => void;
+
+  /**
    * If true, a timestamp query parameter is appended to each request to bypass caches.
    * @default false
    */
@@ -61,10 +77,20 @@ export interface Options {
 }
 
 /**
+ * The built-in IP echo service lists, also used internally by `gip()`.
+ * Treat as read-only; mutate at your own risk.
+ */
+export const services: {
+  readonly ipv4: readonly string[];
+  readonly ipv6: readonly string[];
+};
+
+/**
  * Retrieves your real public IPv4 or IPv6 address.
  *
  * @param options - Optional configuration object.
  * @returns A promise that resolves to the validated IP address as a string.
  * @throws If no valid IP address can be resolved within the timeout, or if ensure count is not met.
+ * Rejected errors carry a stable `code` (`ERR_GIP_*`) and machine-readable details such as `found`, `errors`, `timeout`, and `ensure`.
  */
 export default function gip(options?: Options): Promise<string>;

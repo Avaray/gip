@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach } from "bun:test";
-import gip from "./module.mjs";
+import gip, { services as exportedServices } from "./module.mjs";
 import defaultServices from "./services.mjs";
 
 describe("gip module", () => {
@@ -286,6 +286,55 @@ describe("gip module", () => {
     await expect(
       gip({ services: [getUrlIp("/ipv4")], exclude: ["0.0.1"], ensure: 1, type: "ipv4", timeout: 2000 })
     ).rejects.toThrow(/No services left/);
+  });
+
+  // --- Structured errors ---
+
+  test("invalid ensure error carries a code and details", async () => {
+    const err = await gip({ services: [getUrl("/a")], ensure: 1.5, timeout: 2000 }).catch((e) => e);
+    expect(err.code).toBe("ERR_GIP_INVALID_ENSURE");
+    expect(err.ensure).toBe(1.5);
+  });
+
+  test("timeout error carries a code and the timeout value", async () => {
+    const err = await gip({ services: [getUrl("/timeout")], ensure: 1, timeout: 100, verbose: false }).catch((e) => e);
+    expect(err.code).toBe("ERR_GIP_TIMEOUT");
+    expect(err.timeout).toBe(100);
+  });
+
+  test("not-enough error carries found counts", async () => {
+    const err = await gip({
+      services: [getUrl("/ipv4"), getUrl("/")],
+      ensure: 2,
+      timeout: 2000,
+      verbose: false,
+    }).catch((e) => e);
+    expect(err.code).toBe("ERR_GIP_NOT_ENOUGH");
+    expect(err.found).toEqual({ "5.5.5.5": 1, "1.2.3.4": 1 });
+  });
+
+  // --- onError callback ---
+
+  test("onError is notified about failed services while others succeed", async () => {
+    const events = [];
+    const ip = await gip({
+      services: [getUrl("/broken"), getUrl("/ipv4")],
+      ensure: 1,
+      type: "ipv4",
+      timeout: 3000,
+      verbose: false,
+      onError: (event) => events.push(event),
+    });
+    expect(ip).toBe("5.5.5.5");
+    expect(events.length).toBeGreaterThanOrEqual(1);
+    expect(events[0].url).toContain("/broken");
+    expect(events[0].error).toBeInstanceOf(Error);
+  });
+
+  // --- Named services export ---
+
+  test("module exports the built-in services list", () => {
+    expect(exportedServices).toBe(defaultServices);
   });
 
   test("exclude should not drop non-matching services", async () => {
