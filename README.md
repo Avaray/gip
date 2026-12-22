@@ -84,6 +84,15 @@ gip --type ipv6
 
 gip --services "https://ipv4.icanhazip.com/" "https://ifconfig.me/ip"
 # 133.74.20.69
+
+gip --services "https://ifconfig.me/ip" --only-custom-services
+# use only your own services, skip the built-in lists
+
+gip --exclude "icanhazip.com"
+# skip every service on that domain (and its subdomains)
+
+gip --help
+# show all available flags
 ```
 
 ## [CLI](https://en.wikipedia.org/wiki/Command-line_interface) usage without installation
@@ -104,7 +113,9 @@ deno run --allow-net npm:gip
 
 ## Additional info
 
-- Passing your own services will not prioritize them. You will get the answer from the fastest responding service anyway.
+- Passing your own services will not prioritize them. You will get the answer from the fastest responding service anyway. Use `--only-custom-services` (module: `onlyCustomServices`) to skip the built-in lists entirely.
+- `--exclude` (module: `exclude`) drops services by domain — an entry matches a service host exactly or as a parent domain, so `--exclude icanhazip.com` also removes its subdomains. This filters services, not returned addresses.
+- Privacy: by default every call queries dozens of third-party echo services, so your public address is visible to each of them. `--only-custom-services` limits that exposure to services you choose.
 - If you pass a service without a specified [protocol](https://en.wikipedia.org/wiki/Hypertext_Transfer_Protocol),
   [HTTPS](https://en.wikipedia.org/wiki/HTTPS) will be used.
 - IP family enforcement (`family: 4` / `family: 6`) is applied at the DNS-resolution level via `node:http` / `node:https`.

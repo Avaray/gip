@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`onlyCustomServices` option / `--only-custom-services` CLI flag**: use only your own services instead of merging them with the built-in lists.
+- **`exclude` option / `--exclude` CLI flag**: drop services by domain (exact host or parent domain, subdomains included).
+- **CLI `--help` / `-h` and `--timeout` flags**; unknown arguments now fail loudly instead of being ignored.
+- **Service diagnostics `--ua-matrix` mode**: `scripts/test-services.mjs` can check every service under six representative User-Agents (none, curl, gip, Chrome, Firefox, bot) and highlights services whose answer depends on the agent.
+
+### Fixed
+- **Hang on prematurely closed responses**: a service that breaks the connection mid-body no longer leaves the promise pending forever — response errors and connection closes now settle the request.
+- **Unbounded response accumulation**: oversized responses are rejected instead of being buffered without limit.
+- **Redirects** from echo services are now followed (max 5).
+- **`ensure` validation**: fractional, `NaN`, and non-positive counts are rejected up front instead of falsely reporting "not enough IP addresses".
+- **Custom service URLs** are trimmed and scheme matching is case-insensitive (`HTTP://…` works).
+- **Misleading timeout message** when every service fails fast — the underlying errors are now reported.
+- **Deno CLI launcher** now passes `--allow-net`, without which the Deno branch could not reach any service.
+- **Sponsor button**: moved `funding.yml` to `.github/FUNDING.yml`, where GitHub actually reads it.
+- **Dead services removed** (`uc.cn` with its `IP:` prefix format, `showip.azurewebsites.net` returning HTTP 503, and IPv6 entries whose hosts have no AAAA record).
+
+### Changed
+- `automatic` mode now tags built-in IPv4/IPv6 list entries with their address family instead of deduping dual-stack domains into a single unspecified request.
+- Importing the module no longer removes the host process's `warning` listeners on Node < 21.
+- Minimum Node version is now 20.10.0 (required by JSON import attributes used in the CLI); `Options` is exported from the type definitions.
+
 ## [4.1.0] - 2026-08-08
 
 ### Added
