@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# Serialize publish runs: rapid successive pushes must not race to publish
+# the same version twice (the second one dies with a registry 409).
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
   check-version:
     name: Check Version
@@ -145,11 +151,21 @@ jobs:
             PRERELEASE="${LOCAL_VERSION#*-}"
             PRERELEASE="${PRERELEASE%%.*}"
           fi
+          set +e
           if [ -n "$PRERELEASE" ]; then
             echo "Prerelease detected, using --tag $PRERELEASE"
-            npm publish --provenance --access public --tag "$PRERELEASE"
+            npm publish --provenance --access public --tag "$PRERELEASE" 2>&1 | tee /tmp/publish.log
           else
-            npm publish --provenance --access public
+            npm publish --provenance --access public 2>&1 | tee /tmp/publish.log
+          fi
+          PUBLISH_CODE=${PIPESTATUS[0]}
+          set -e
+          if [ "$PUBLISH_CODE" -ne 0 ]; then
+            if grep -q "Cannot publish over previously staged version" /tmp/publish.log; then
+              echo "Version $LOCAL_VERSION is already staged by a previous run; proceeding to verification."
+            else
+              exit "$PUBLISH_CODE"
+            fi
           fi
 
       # 7. Verify the published tarball: wait for the registry to pick up the
@@ -158,13 +174,13 @@ jobs:
         run: |
           LOCAL_VERSION=$(node -p "require('./package.json').version")
           FOUND=0
-          for attempt in 1 2 3 4 5 6; do
-            if curl -fsS --max-time 20 "https://registry.npmjs.org/gip/$LOCAL_VERSION" -o /tmp/gip-version.json; then
+          for attempt in $(seq 1 24); do
+            if curl -fsS --max-time 20 -H "Cache-Control: no-cache" "https://registry.npmjs.org/gip/$LOCAL_VERSION" -o /tmp/gip-version.json; then
               FOUND=1
               break
             fi
             echo "Registry has not picked up $LOCAL_VERSION yet (attempt $attempt), waiting..."
-            sleep 10
+            sleep 15
           done
           if [ "$FOUND" != "1" ]; then
             echo "Version $LOCAL_VERSION never appeared in the NPM registry." >&2
