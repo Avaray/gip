@@ -222,13 +222,16 @@ const formatIPv6Bytes = (bytes) =>
 
 // STUN binding: the XOR-MAPPED-ADDRESS in the response is the server-
 // reflexive (externally visible) address — the same trick WebRTC uses.
-const stunEchoIP = async (family, options = {}) => {
-  let dgram;
+const loadDgram = async () => {
   try {
-    dgram = await import("node:dgram");
+    return await import("node:dgram");
   } catch {
     throw new Error("node:dgram is not available in this runtime");
   }
+};
+
+const stunEchoIP = async (family, options = {}) => {
+  const dgram = await loadDgram();
   const server = "stun.l.google.com";
   return new Promise((resolve, reject) => {
     const socket = dgram.createSocket(family === 6 ? "udp6" : "udp4");
@@ -325,6 +328,207 @@ const localIPv6 = () => {
   return null;
 };
 
+// Minimal HTTP text request for UPnP calls (descriptions can be far
+// larger than the 128-char cap fetchIP enforces for echo answers).
+const httpTextRequest = (
+  method,
+  urlStr,
+  { headers = {}, body = null, timeoutMs = 3000, maxBytes = 65536, signal = null } = {},
+) =>
+  new Promise((resolve, reject) => {
+    let settled = false;
+    let req;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    };
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn(val);
+    };
+    const onAbort = () => {
+      done(reject, makeAbortError());
+      req?.destroy();
+    };
+    const timer = setTimeout(() => {
+      done(reject, new Error("Request timed out"));
+      req?.destroy();
+    }, timeoutMs);
+    try {
+      const url = new URL(urlStr);
+      req = (url.protocol === "https:" ? https : http).request(
+        url,
+        { method, headers },
+        (res) => {
+          const status = res.statusCode || 0;
+          if (status < 200 || status >= 300) {
+            res.resume();
+            return done(reject, new Error(`HTTP ${status}`));
+          }
+          let data = "";
+          res.on("data", (chunk) => {
+            data += chunk;
+            if (data.length > maxBytes) {
+              done(reject, new Error("Response too large"));
+              req.destroy();
+            }
+          });
+          res.on("end", () => done(resolve, data));
+          res.on("error", (err) => done(reject, err));
+        },
+      );
+    } catch (e) {
+      return done(reject, e);
+    }
+    if (signal) {
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    req.on("error", (err) => done(reject, err));
+    if (body) req.write(body);
+    req.end();
+  });
+
+// SSDP discovery: ask the LAN for an InternetGatewayDevice and return the
+// URL of its device description document.
+const ssdpDiscover = async ({ timeoutMs = 2500, signal = null } = {}) => {
+  const dgram = await loadDgram();
+  return new Promise((resolve, reject) => {
+    const socket = dgram.createSocket("udp4");
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      try {
+        socket.close();
+      } catch {}
+    };
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn(val);
+    };
+    const onAbort = () => done(reject, makeAbortError());
+    const timer = setTimeout(
+      () => done(reject, new Error("SSDP discovery timed out")),
+      timeoutMs,
+    );
+    socket.on("error", (err) => done(reject, err));
+    socket.on("message", (msg) => {
+      const match = msg.toString().match(/^Location:\s*(.+)$/im);
+      if (match) done(resolve, match[1].trim());
+    });
+    if (signal) {
+      if (signal.aborted) return done(reject, makeAbortError());
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const discovery = Buffer.from(
+      "M-SEARCH * HTTP/1.1\r\n" +
+        "HOST: 239.255.255.250:1900\r\n" +
+        "MAN: \"ssdp:discover\"\r\n" +
+        "MX: 2\r\n" +
+        "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n" +
+        "\r\n",
+    );
+    socket.bind(() => {
+      try {
+        socket.setMulticastTTL(2);
+      } catch {}
+      socket.send(discovery, 0, discovery.length, 1900, "239.255.255.250", (err) => {
+        if (err) done(reject, err);
+      });
+    });
+  });
+};
+
+const classifyRouterIp = (ip) => {
+  if (!ip) return "unavailable";
+  if (IPv4_regex.test(ip)) {
+    const [a, b] = ip.split(".").map(Number);
+    if (a === 100 && b >= 64 && b <= 127) return "cgnat"; // 100.64.0.0/10
+    if (
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a === 127
+    ) {
+      return "private";
+    }
+    return "public";
+  }
+  const text = ip.toLowerCase();
+  if (/^fe[89ab]/.test(text) || /^f[cd]/.test(text) || text === "::1") {
+    return "private";
+  }
+  return "public";
+};
+
+const cgnatReport = (routerIp) => {
+  const kind = classifyRouterIp(routerIp);
+  return { routerIp: routerIp ?? null, kind, behindCgnat: kind === "cgnat" };
+};
+
+// Ask the LAN router (UPnP IGD) for its WAN address. Comparing it with the
+// echo-visible address reveals CGNAT (100.64.0.0/10) and double NAT.
+const getRouterWanIp = async ({ timeoutMs = 4000, signal = null } = {}) => {
+  const deadline = Date.now() + timeoutMs;
+  const remaining = () => {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error("Router query timed out");
+    return left;
+  };
+
+  const descriptionUrl = await ssdpDiscover({
+    timeoutMs: Math.min(2500, remaining()),
+    signal,
+  });
+  const description = await httpTextRequest("GET", descriptionUrl, {
+    timeoutMs: remaining(),
+    maxBytes: 131072,
+    signal,
+  });
+
+  let service = null;
+  for (const [, block] of description.matchAll(/<service>([\s\S]*?)<\/service>/g)) {
+    const typeMatch = block.match(/<serviceType>([^<]+)<\/serviceType>/);
+    const controlMatch = block.match(/<controlURL>([^<]+)<\/controlURL>/);
+    if (
+      typeMatch &&
+      controlMatch &&
+      /WAN(PPP|IP)Connection/.test(typeMatch[1])
+    ) {
+      service = { serviceType: typeMatch[1].trim(), controlURL: controlMatch[1].trim() };
+      break;
+    }
+  }
+  if (!service) throw new Error("No WAN connection service in router description");
+
+  const urlBase = description.match(/<URLBase>([^<]+)<\/URLBase>/i)?.[1]?.trim();
+  const controlUrl = new URL(service.controlURL, urlBase || descriptionUrl).toString();
+  const soapBody =
+    `<?xml version="1.0"?>` +
+    `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">` +
+    `<s:Body><u:GetExternalIPAddress xmlns:u="${service.serviceType}"></u:GetExternalIPAddress></s:Body></s:Envelope>`;
+  const answer = await httpTextRequest("POST", controlUrl, {
+    headers: {
+      "Content-Type": 'text/xml; charset="utf-8"',
+      SOAPAction: `"${service.serviceType}#GetExternalIPAddress"`,
+    },
+    body: soapBody,
+    timeoutMs: remaining(),
+    maxBytes: 16384,
+    signal,
+  });
+  const ip = answer.match(/<NewExternalIPAddress>([^<]+)<\/NewExternalIPAddress>/)?.[1]?.trim();
+  if (!ip || (!IPv4_regex.test(ip) && !IPv6_regex.test(ip))) {
+    throw new Error("Router returned an invalid WAN address");
+  }
+  return ip;
+};
+
 // A source produces a candidate IP string (or rejects). HTTP echo services
 // are one kind; DNS/STUN/local sources are added behind the same shape so
 // the voting logic in gip() does not care how an answer was obtained.
@@ -364,6 +568,7 @@ const gip = async ({
   concurrency = null,
   retries = 0,
   signal = null,
+  detectCgnat = false,
 } = {}) => {
   if (!Number.isInteger(ensure) || ensure < 1) {
     throw makeGipError(
@@ -519,6 +724,16 @@ const gip = async ({
     );
   }
 
+  // Router WAN lookup runs in parallel with the sources when requested;
+  // the detailed result waits for it (bounded), failures never do.
+  const cgnatPromise = detectCgnat
+    ? getRouterWanIp({ timeoutMs: Math.min(timeout, 4000), signal }).then(
+        (ip) => cgnatReport(ip),
+        () => cgnatReport(null),
+      )
+    : null;
+  let cgnatInfo = null;
+
   const controller = new AbortController();
   const internalSignal = controller.signal;
 
@@ -562,14 +777,18 @@ const gip = async ({
   const sortedCounts = () =>
     Array.from(ipCounts.entries()).sort((a, b) => b[1] - a[1]);
 
-  const buildDetailed = (ip) => ({
-    ip,
-    type: ip ? (IPv6_regex.test(ip) ? "ipv6" : "ipv4") : null,
-    family: ip ? (IPv6_regex.test(ip) ? 6 : 4) : 0,
-    votes: sortedCounts().map(([voteIp, count]) => ({ ip: voteIp, count })),
-    sources: sourceResults,
-    durationMs: Date.now() - startedAt,
-  });
+  const buildDetailed = (ip) => {
+    const result = {
+      ip,
+      type: ip ? (IPv6_regex.test(ip) ? "ipv6" : "ipv4") : null,
+      family: ip ? (IPv6_regex.test(ip) ? 6 : 4) : 0,
+      votes: sortedCounts().map(([voteIp, count]) => ({ ip: voteIp, count })),
+      sources: sourceResults,
+      durationMs: Date.now() - startedAt,
+    };
+    if (detectCgnat) result.cgnat = cgnatInfo;
+    return result;
+  };
 
   const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 
@@ -643,17 +862,18 @@ const gip = async ({
     let active = 0;
     let finished = false;
 
-    const settleSuccess = (ip) => {
+    const settleSuccess = async (ip) => {
       if (finished) return;
       finished = true;
       isResolved = true;
       clearTimeout(timeoutId);
       cleanupExternal();
       controller.abort(); // Stop further requests
+      if (detailed && cgnatPromise) cgnatInfo = await cgnatPromise;
       resolve(detailed ? buildDetailed(ip) : ip); // Resolve immediately!
     };
 
-    const settleFailure = () => {
+    const settleFailure = async () => {
       if (finished) return;
       finished = true;
       clearTimeout(timeoutId);
@@ -667,6 +887,8 @@ const gip = async ({
         );
         return;
       }
+
+      if (cgnatPromise) cgnatInfo = await cgnatPromise;
 
       const counts = sortedCounts();
       const winner = counts[0]?.[0] ?? null;
@@ -707,6 +929,7 @@ const gip = async ({
         );
       }
       if (detailed) structuredError.sources = sourceResults;
+      if (detectCgnat) structuredError.cgnat = cgnatInfo;
       reject(structuredError);
     };
 

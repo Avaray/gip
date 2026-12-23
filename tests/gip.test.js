@@ -423,6 +423,27 @@ describe("gip module", () => {
     expect(events[0].error).toBeInstanceOf(Error);
   });
 
+  test("detectCgnat adds a cgnat report to the detailed result", async () => {
+    const result = await gip({
+      services: [getUrl("/ipv4")],
+      onlyCustomServices: true,
+      ensure: 1,
+      type: "ipv4",
+      timeout: 6000,
+      verbose: false,
+      detailed: true,
+      detectCgnat: true,
+    });
+    expect(result.ip).toBe("5.5.5.5");
+    expect(["public", "cgnat", "private", "unavailable"]).toContain(
+      result.cgnat.kind,
+    );
+    expect(typeof result.cgnat.behindCgnat).toBe("boolean");
+    if (result.cgnat.kind === "cgnat") {
+      expect(result.cgnat.behindCgnat).toBe(true);
+    }
+  });
+
   test("builtin mode adds DNS, STUN and local IPv6 sources", async () => {
     defaultServices.ipv4.push("http://127.0.0.1:9/ipv4-dummy");
     defaultServices.ipv6.push("http://127.0.0.1:9/ipv6-dummy");
