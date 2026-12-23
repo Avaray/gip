@@ -15,6 +15,7 @@ describe("gip module", () => {
   let brokenServer;
   let brokenBase;
   let requestCount = 0;
+  let flakyHits = 0;
   const originalIpv4 = [...defaultServices.ipv4];
   const originalIpv6 = [...defaultServices.ipv6];
 
@@ -79,6 +80,10 @@ describe("gip module", () => {
         if (url.pathname === "/redirect") {
           return Response.redirect(new URL("/ipv4", req.url));
         }
+        if (url.pathname === "/flaky") {
+          if (flakyHits++ < 2) return new Response("nope", { status: 503 });
+          return new Response("5.5.5.5");
+        }
 
         return new Response("1.2.3.4");
       },
@@ -90,6 +95,7 @@ describe("gip module", () => {
     defaultServices.ipv4.length = 0;
     defaultServices.ipv6.length = 0;
     requestCount = 0;
+    flakyHits = 0;
   });
 
   afterAll(() => {
@@ -419,6 +425,151 @@ describe("gip module", () => {
 
   test("module exports the built-in services list", () => {
     expect(exportedServices).toBe(defaultServices);
+  });
+
+  // --- Detailed result, collectAll, concurrency, retries, AbortSignal ---
+
+  test("detailed mode returns ip, votes and per-source results", async () => {
+    const result = await gip({
+      services: [getUrl("/ipv4?a"), getUrl("/ipv4?b")],
+      onlyCustomServices: true,
+      ensure: 2,
+      type: "ipv4",
+      timeout: 3000,
+      verbose: false,
+      detailed: true,
+    });
+    expect(result.ip).toBe("5.5.5.5");
+    expect(result.type).toBe("ipv4");
+    expect(result.family).toBe(4);
+    expect(result.votes).toEqual([{ ip: "5.5.5.5", count: 2 }]);
+    expect(result.sources).toHaveLength(2);
+    expect(result.sources[0].kind).toBe("http");
+    expect(result.sources[0].ip).toBe("5.5.5.5");
+    expect(result.sources[0].attempts).toBe(1);
+    expect(typeof result.sources[0].latencyMs).toBe("number");
+    expect(typeof result.durationMs).toBe("number");
+  });
+
+  test("detailed failure error carries sources", async () => {
+    let caught;
+    try {
+      await gip({
+        services: ["http://127.0.0.1:9/ip"],
+        onlyCustomServices: true,
+        ensure: 1,
+        type: "ipv4",
+        timeout: 1500,
+        verbose: false,
+        detailed: true,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught.code).toBe("ERR_GIP_NO_VALID_IP");
+    expect(caught.sources).toHaveLength(1);
+    expect(caught.sources[0].ip).toBeNull();
+    expect(caught.sources[0].error).toBeTruthy();
+  });
+
+  test("collectAll waits for every source even after ensure is met", async () => {
+    const result = await gip({
+      services: [getUrl("/ipv4-slow"), getUrl("/ipv4")],
+      onlyCustomServices: true,
+      ensure: 1,
+      type: "ipv4",
+      timeout: 3000,
+      verbose: false,
+      detailed: true,
+      collectAll: true,
+    });
+    expect(result.ip).toBe("5.5.5.5");
+    expect(result.sources.every((s) => s.ip === "5.5.5.5")).toBe(true);
+  });
+
+  test("concurrency limits parallel sources and validates its value", async () => {
+    const ip = await gip({
+      services: [getUrl("/ipv4?a"), getUrl("/ipv4?b")],
+      onlyCustomServices: true,
+      ensure: 2,
+      type: "ipv4",
+      timeout: 3000,
+      verbose: false,
+      concurrency: 1,
+    });
+    expect(ip).toBe("5.5.5.5");
+
+    let caught;
+    try {
+      await gip({ concurrency: 0, verbose: false });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught.code).toBe("ERR_GIP_INVALID_CONCURRENCY");
+  });
+
+  test("retries recover flaky services", async () => {
+    const result = await gip({
+      services: [getUrl("/flaky?1"), getUrl("/flaky?2")],
+      onlyCustomServices: true,
+      ensure: 2,
+      type: "ipv4",
+      timeout: 5000,
+      verbose: false,
+      retries: 1,
+      detailed: true,
+    });
+    expect(result.ip).toBe("5.5.5.5");
+    expect(result.sources.every((s) => s.attempts === 2)).toBe(true);
+  });
+
+  test("a pre-aborted signal rejects with ERR_GIP_ABORTED", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let caught;
+    try {
+      await gip({
+        services: [getUrl("/ipv4")],
+        onlyCustomServices: true,
+        ensure: 1,
+        verbose: false,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught.code).toBe("ERR_GIP_ABORTED");
+  });
+
+  test("aborting mid-flight rejects promptly with ERR_GIP_ABORTED", async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    setTimeout(() => controller.abort(), 100);
+    let caught;
+    try {
+      await gip({
+        services: [getUrl("/slow")],
+        onlyCustomServices: true,
+        ensure: 1,
+        timeout: 8000,
+        verbose: false,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught.code).toBe("ERR_GIP_ABORTED");
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  test("an invalid signal value is rejected", async () => {
+    let caught;
+    try {
+      await gip({ signal: {}, verbose: false });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught.code).toBe("ERR_GIP_INVALID_SIGNAL");
   });
 
   test("exclude should not drop non-matching services", async () => {

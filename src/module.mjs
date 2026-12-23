@@ -166,6 +166,18 @@ const normalizeExcludeDomain = (entry) => {
   return host.replace(/^\.+|\.+$/g, "");
 };
 
+// A source produces a candidate IP string (or rejects). HTTP echo services
+// are one kind; DNS/STUN/local sources are added behind the same shape so
+// the voting logic in gip() does not care how an answer was obtained.
+const runSource = (task, options) => {
+  switch (task.kind) {
+    case "http":
+      return fetchIP(task.url, options);
+    default:
+      return Promise.reject(new Error(`Unknown source kind: ${task.kind}`));
+  }
+};
+
 const gip = async ({
   services: customServices = [],
   ensure = 3,
@@ -176,6 +188,11 @@ const gip = async ({
   onlyCustomServices = false,
   exclude = [],
   onError = null,
+  detailed = false,
+  collectAll = false,
+  concurrency = null,
+  retries = 0,
+  signal = null,
 } = {}) => {
   if (!Number.isInteger(ensure) || ensure < 1) {
     throw makeGipError(
@@ -191,6 +208,33 @@ const gip = async ({
       { timeout },
     );
   }
+  if (concurrency != null && (!Number.isInteger(concurrency) || concurrency < 1)) {
+    throw makeGipError(
+      "ERR_GIP_INVALID_CONCURRENCY",
+      `Invalid concurrency: ${concurrency}. Expected a positive integer.`,
+      { concurrency },
+    );
+  }
+  if (!Number.isInteger(retries) || retries < 0) {
+    throw makeGipError(
+      "ERR_GIP_INVALID_RETRIES",
+      `Invalid retries: ${retries}. Expected a non-negative integer.`,
+      { retries },
+    );
+  }
+  if (
+    signal != null &&
+    (typeof signal !== "object" || typeof signal.aborted !== "boolean")
+  ) {
+    throw makeGipError(
+      "ERR_GIP_INVALID_SIGNAL",
+      "Invalid signal: expected an AbortSignal.",
+      {},
+    );
+  }
+  if (signal?.aborted) {
+    throw makeGipError("ERR_GIP_ABORTED", "Operation aborted before it started", {});
+  }
 
   const formattedCustomServices = customServices.map((s) => {
     const trimmed = String(s).trim();
@@ -203,16 +247,23 @@ const gip = async ({
   let family = 0;
   const normalizedType = String(type).toLowerCase();
 
+  const httpTask = (url, taskFamily) => ({
+    kind: "http",
+    url,
+    label: url,
+    family: taskFamily,
+  });
+
   if (normalizedType === "ipv4") {
-    builtinTasks = services.ipv4.map((url) => ({ url, family: 4 }));
+    builtinTasks = services.ipv4.map((url) => httpTask(url, 4));
     family = 4;
   } else if (normalizedType === "ipv6") {
-    builtinTasks = services.ipv6.map((url) => ({ url, family: 6 }));
+    builtinTasks = services.ipv6.map((url) => httpTask(url, 6));
     family = 6;
   } else if (normalizedType === "automatic") {
     builtinTasks = [
-      ...services.ipv4.map((url) => ({ url, family: 4 })),
-      ...services.ipv6.map((url) => ({ url, family: 6 })),
+      ...services.ipv4.map((url) => httpTask(url, 4)),
+      ...services.ipv6.map((url) => httpTask(url, 6)),
     ];
     family = 0;
   } else {
@@ -233,7 +284,7 @@ const gip = async ({
   const builtinUrls = new Set(builtinTasks.map((t) => t.url));
   const customTasks = formattedCustomServices
     .filter((url) => onlyCustomServices || !builtinUrls.has(url))
-    .map((url) => ({ url, family }));
+    .map((url) => httpTask(url, family));
 
   const seen = new Set();
   let tasks = [];
@@ -273,7 +324,21 @@ const gip = async ({
   }
 
   const controller = new AbortController();
-  const signal = controller.signal;
+  const internalSignal = controller.signal;
+
+  // An external AbortSignal cancels the whole operation; the internal
+  // controller also fires on the global timeout and on early success.
+  let userAborted = false;
+  const onExternalAbort = () => {
+    userAborted = true;
+    controller.abort();
+  };
+  if (signal) {
+    signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const cleanupExternal = () => {
+    if (signal) signal.removeEventListener("abort", onExternalAbort);
+  };
 
   // Global timeout
   let timedOut = false;
@@ -281,99 +346,203 @@ const gip = async ({
     timedOut = true;
     controller.abort();
   }, timeout);
+  const startedAt = Date.now();
 
   // Map to store IP addresses and their counts
   const ipCounts = new Map();
   const errors = [];
+  const sourceResults = tasks.map((task) => ({
+    source: task.label ?? task.url,
+    kind: task.kind,
+    family: task.family,
+    ip: null,
+    error: null,
+    latencyMs: null,
+    attempts: 0,
+  }));
 
   let isResolved = false;
 
-  return new Promise((resolve, reject) => {
-    const promises = tasks.map(({ url, family: taskFamily }) =>
-      fetchIP(url, { signal, family: taskFamily, noCache })
-        .then((ip) => {
-          const trimmedIP = ip.trim();
-          let isValid = false;
-          if (
-            (normalizedType === "ipv4" || normalizedType === "automatic") &&
-            IPv4_regex.test(trimmedIP)
-          )
-            isValid = true;
-          if (
-            (normalizedType === "ipv6" || normalizedType === "automatic") &&
-            IPv6_regex.test(trimmedIP)
-          )
-            isValid = true;
+  const sortedCounts = () =>
+    Array.from(ipCounts.entries()).sort((a, b) => b[1] - a[1]);
 
-          if (isValid && !isResolved) {
-            // Increment count for this IP
-            const currentCount = (ipCounts.get(trimmedIP) || 0) + 1;
-            ipCounts.set(trimmedIP, currentCount);
+  const buildDetailed = (ip) => ({
+    ip,
+    type: ip ? (IPv6_regex.test(ip) ? "ipv6" : "ipv4") : null,
+    family: ip ? (IPv6_regex.test(ip) ? 6 : 4) : 0,
+    votes: sortedCounts().map(([voteIp, count]) => ({ ip: voteIp, count })),
+    sources: sourceResults,
+    durationMs: Date.now() - startedAt,
+  });
+
+  const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
+
+  const runTask = async (task, index) => {
+    const started = Date.now();
+    let lastError = null;
+    for (let attempt = 1; attempt <= retries + 1; attempt++) {
+      sourceResults[index].attempts = attempt;
+      try {
+        const raw = await runSource(task, {
+          signal: internalSignal,
+          family: task.family,
+          noCache,
+        });
+        const trimmedIP = String(raw).trim();
+        let isValid = false;
+        if (
+          (normalizedType === "ipv4" || normalizedType === "automatic") &&
+          IPv4_regex.test(trimmedIP)
+        )
+          isValid = true;
+        if (
+          (normalizedType === "ipv6" || normalizedType === "automatic") &&
+          IPv6_regex.test(trimmedIP)
+        )
+          isValid = true;
+
+        sourceResults[index].latencyMs = Date.now() - started;
+        if (isValid) {
+          sourceResults[index].ip = trimmedIP;
+          return trimmedIP;
+        }
+        sourceResults[index].error = "Invalid IP address in response";
+        return null;
+      } catch (err) {
+        lastError = err;
+        if (err.name === "AbortError" || internalSignal.aborted || attempt > retries) {
+          break;
+        }
+        await delay(100 * attempt);
+      }
+    }
+
+    sourceResults[index].latencyMs = Date.now() - started;
+    if (lastError) {
+      sourceResults[index].error = lastError.message;
+      if (lastError.name !== "AbortError") {
+        const label = task.label ?? task.url;
+        if (verbose) {
+          console.error(`[gip] fetch error (${label}): ${lastError.message}`);
+        }
+        if (errors.length < 50 && !errors.includes(lastError.message)) {
+          errors.push(lastError.message);
+        }
+        if (typeof onError === "function") {
+          try {
+            onError({ url: label, error: lastError });
+          } catch {
+            // Listener errors must not break resolution.
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  return new Promise((resolve, reject) => {
+    const limit = concurrency ?? Infinity;
+    let nextIndex = 0;
+    let active = 0;
+    let finished = false;
+
+    const settleSuccess = (ip) => {
+      if (finished) return;
+      finished = true;
+      isResolved = true;
+      clearTimeout(timeoutId);
+      cleanupExternal();
+      controller.abort(); // Stop further requests
+      resolve(detailed ? buildDetailed(ip) : ip); // Resolve immediately!
+    };
+
+    const settleFailure = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeoutId);
+      cleanupExternal();
+
+      if (userAborted) {
+        reject(
+          makeGipError("ERR_GIP_ABORTED", "Operation aborted", {
+            ...(detailed ? { sources: sourceResults } : {}),
+          }),
+        );
+        return;
+      }
+
+      const counts = sortedCounts();
+      const winner = counts[0]?.[0] ?? null;
+
+      if (collectAll) {
+        if (detailed) {
+          // Report mode: hand back whatever was collected instead of
+          // throwing, so callers can inspect every source.
+          resolve(buildDetailed(winner));
+          return;
+        }
+        if (winner && ipCounts.get(winner) >= ensure) {
+          resolve(winner);
+          return;
+        }
+      }
+
+      const ipResults = counts.map(([ip, count]) => `${ip} (${count})`).join(", ");
+
+      let structuredError;
+      if (ipResults) {
+        structuredError = makeGipError(
+          "ERR_GIP_NOT_ENOUGH",
+          `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`,
+          { ensure, found: Object.fromEntries(counts), errors },
+        );
+      } else if (timedOut) {
+        structuredError = makeGipError(
+          "ERR_GIP_TIMEOUT",
+          `No valid IP addresses found within ${timeout}ms timeout`,
+          { timeout, errors },
+        );
+      } else {
+        structuredError = makeGipError(
+          "ERR_GIP_NO_VALID_IP",
+          `No valid IP addresses found. All services failed${errors.length > 0 ? `: ${errors.slice(0, 3).join("; ")}` : ""}`,
+          { errors },
+        );
+      }
+      if (detailed) structuredError.sources = sourceResults;
+      reject(structuredError);
+    };
+
+    const maybeFinish = () => {
+      if (!finished && active === 0 && nextIndex >= tasks.length) {
+        settleFailure();
+      }
+    };
+
+    const launch = () => {
+      while (!finished && active < limit && nextIndex < tasks.length) {
+        const index = nextIndex++;
+        active++;
+        runTask(tasks[index], index).then((ip) => {
+          active--;
+          if (ip && !finished) {
+            const currentCount = (ipCounts.get(ip) || 0) + 1;
+            ipCounts.set(ip, currentCount);
 
             // Check if this IP has reached the ensure count
-            if (currentCount === ensure) {
-              isResolved = true;
-              clearTimeout(timeoutId); // Clear timeout
-              controller.abort(); // Stop further requests
-              resolve(trimmedIP); // Resolve immediately!
+            if (!collectAll && currentCount === ensure) {
+              settleSuccess(ip);
+              return;
             }
           }
-          return trimmedIP;
-        })
-        .catch((err) => {
-          if (err.name !== "AbortError") {
-            if (verbose) {
-              console.error(`[gip] fetch error (${url}): ${err.message}`);
-            }
-            if (errors.length < 50 && !errors.includes(err.message)) {
-              errors.push(err.message);
-            }
-            if (typeof onError === "function") {
-              try {
-                onError({ url, error: err });
-              } catch {
-                // Listener errors must not break resolution.
-              }
-            }
-          }
-          return null;
-        }),
-    );
-
-    Promise.allSettled(promises).then(() => {
-      if (!isResolved) {
-        clearTimeout(timeoutId);
-        const sortedCounts = Array.from(ipCounts.entries()).sort(
-          (a, b) => b[1] - a[1],
-        );
-        const ipResults = sortedCounts
-          .map(([ip, count]) => `${ip} (${count})`)
-          .join(", ");
-
-        let structuredError;
-        if (ipResults) {
-          structuredError = makeGipError(
-            "ERR_GIP_NOT_ENOUGH",
-            `Not enough IP addresses found to meet ensure count of ${ensure}. Found: ${ipResults}`,
-            { ensure, found: Object.fromEntries(sortedCounts), errors },
-          );
-        } else if (timedOut) {
-          structuredError = makeGipError(
-            "ERR_GIP_TIMEOUT",
-            `No valid IP addresses found within ${timeout}ms timeout`,
-            { timeout, errors },
-          );
-        } else {
-          structuredError = makeGipError(
-            "ERR_GIP_NO_VALID_IP",
-            `No valid IP addresses found. All services failed${errors.length > 0 ? `: ${errors.slice(0, 3).join("; ")}` : ""}`,
-            { errors },
-          );
-        }
-
-        reject(structuredError);
+          launch();
+          maybeFinish();
+        });
       }
-    });
+      maybeFinish();
+    };
+
+    launch();
   });
 };
 
