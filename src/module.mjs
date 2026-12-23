@@ -241,8 +241,7 @@ const stunEchoIP = async (family, options = {}) => {
     let settled = false;
     const cleanup = () => {
       clearTimeout(timer);
-      if (options.signal)
-        options.signal.removeEventListener("abort", onAbort);
+      if (options.signal) options.signal.removeEventListener("abort", onAbort);
       try {
         socket.close();
       } catch {}
@@ -282,8 +281,9 @@ const stunEchoIP = async (family, options = {}) => {
             }
             if (fam === 2 && attrLength >= 20) {
               const mask = Buffer.concat([cookie, buf.subarray(8, 20)]);
-              const bytes = Array.from({ length: 16 }, (_, i) =>
-                buf[valueStart + 4 + i] ^ mask[i],
+              const bytes = Array.from(
+                { length: 16 },
+                (_, i) => buf[valueStart + 4 + i] ^ mask[i],
               );
               return done(resolve, formatIPv6Bytes(bytes));
             }
@@ -336,7 +336,13 @@ const localIPv6 = () => {
 const httpTextRequest = (
   method,
   urlStr,
-  { headers = {}, body = null, timeoutMs = 3000, maxBytes = 65536, signal = null } = {},
+  {
+    headers = {},
+    body = null,
+    timeoutMs = 3000,
+    maxBytes = 65536,
+    signal = null,
+  } = {},
 ) =>
   new Promise((resolve, reject) => {
     let settled = false;
@@ -431,7 +437,7 @@ const ssdpDiscover = async ({ timeoutMs = 2500, signal = null } = {}) => {
     const discovery = Buffer.from(
       "M-SEARCH * HTTP/1.1\r\n" +
         "HOST: 239.255.255.250:1900\r\n" +
-        "MAN: \"ssdp:discover\"\r\n" +
+        'MAN: "ssdp:discover"\r\n' +
         "MX: 2\r\n" +
         "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n" +
         "\r\n",
@@ -440,9 +446,16 @@ const ssdpDiscover = async ({ timeoutMs = 2500, signal = null } = {}) => {
       try {
         socket.setMulticastTTL(2);
       } catch {}
-      socket.send(discovery, 0, discovery.length, 1900, "239.255.255.250", (err) => {
-        if (err) done(reject, err);
-      });
+      socket.send(
+        discovery,
+        0,
+        discovery.length,
+        1900,
+        "239.255.255.250",
+        (err) => {
+          if (err) done(reject, err);
+        },
+      );
     });
   });
 };
@@ -495,7 +508,9 @@ const getRouterWanIp = async ({ timeoutMs = 4000, signal = null } = {}) => {
   });
 
   let service = null;
-  for (const [, block] of description.matchAll(/<service>([\s\S]*?)<\/service>/g)) {
+  for (const [, block] of description.matchAll(
+    /<service>([\s\S]*?)<\/service>/g,
+  )) {
     const typeMatch = block.match(/<serviceType>([^<]+)<\/serviceType>/);
     const controlMatch = block.match(/<controlURL>([^<]+)<\/controlURL>/);
     if (
@@ -503,14 +518,23 @@ const getRouterWanIp = async ({ timeoutMs = 4000, signal = null } = {}) => {
       controlMatch &&
       /WAN(PPP|IP)Connection/.test(typeMatch[1])
     ) {
-      service = { serviceType: typeMatch[1].trim(), controlURL: controlMatch[1].trim() };
+      service = {
+        serviceType: typeMatch[1].trim(),
+        controlURL: controlMatch[1].trim(),
+      };
       break;
     }
   }
-  if (!service) throw new Error("No WAN connection service in router description");
+  if (!service)
+    throw new Error("No WAN connection service in router description");
 
-  const urlBase = description.match(/<URLBase>([^<]+)<\/URLBase>/i)?.[1]?.trim();
-  const controlUrl = new URL(service.controlURL, urlBase || descriptionUrl).toString();
+  const urlBase = description
+    .match(/<URLBase>([^<]+)<\/URLBase>/i)?.[1]
+    ?.trim();
+  const controlUrl = new URL(
+    service.controlURL,
+    urlBase || descriptionUrl,
+  ).toString();
   const soapBody =
     `<?xml version="1.0"?>` +
     `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">` +
@@ -525,7 +549,9 @@ const getRouterWanIp = async ({ timeoutMs = 4000, signal = null } = {}) => {
     maxBytes: 16384,
     signal,
   });
-  const ip = answer.match(/<NewExternalIPAddress>([^<]+)<\/NewExternalIPAddress>/)?.[1]?.trim();
+  const ip = answer
+    .match(/<NewExternalIPAddress>([^<]+)<\/NewExternalIPAddress>/)?.[1]
+    ?.trim();
   if (!ip || (!IPv4_regex.test(ip) && !IPv6_regex.test(ip))) {
     throw new Error("Router returned an invalid WAN address");
   }
@@ -571,7 +597,11 @@ const writeDiskCache = async (settings, ip) => {
     await fs.mkdir(path.dirname(settings.path), { recursive: true });
     await fs.writeFile(
       settings.path,
-      JSON.stringify({ ip, type: IPv6_regex.test(ip) ? "ipv6" : "ipv4", ts: Date.now() }),
+      JSON.stringify({
+        ip,
+        type: IPv6_regex.test(ip) ? "ipv6" : "ipv4",
+        ts: Date.now(),
+      }),
     );
   } catch {
     // Cache writes must never break resolution.
@@ -655,7 +685,10 @@ const gip = async ({
       { timeout },
     );
   }
-  if (concurrency != null && (!Number.isInteger(concurrency) || concurrency < 1)) {
+  if (
+    concurrency != null &&
+    (!Number.isInteger(concurrency) || concurrency < 1)
+  ) {
     throw makeGipError(
       "ERR_GIP_INVALID_CONCURRENCY",
       `Invalid concurrency: ${concurrency}. Expected a positive integer.`,
@@ -680,9 +713,14 @@ const gip = async ({
     );
   }
   if (signal?.aborted) {
-    throw makeGipError("ERR_GIP_ABORTED", "Operation aborted before it started", {});
+    throw makeGipError(
+      "ERR_GIP_ABORTED",
+      "Operation aborted before it started",
+      {},
+    );
   }
-  const diskCache = cache && !noCache ? resolveCacheSettings(cache, cacheTtl) : null;
+  const diskCache =
+    cache && !noCache ? resolveCacheSettings(cache, cacheTtl) : null;
   if (!diskCache && cacheTtl != null && !noCache) {
     // Validate a standalone cacheTtl even when caching itself is off.
     resolveCacheSettings(true, cacheTtl);
@@ -868,7 +906,8 @@ const gip = async ({
     return result;
   };
 
-  const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
+  const delay = (ms) =>
+    new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 
   const runTask = async (task, index) => {
     const started = Date.now();
@@ -904,7 +943,11 @@ const gip = async ({
         return null;
       } catch (err) {
         lastError = err;
-        if (err.name === "AbortError" || internalSignal.aborted || attempt > retries) {
+        if (
+          err.name === "AbortError" ||
+          internalSignal.aborted ||
+          attempt > retries
+        ) {
           break;
         }
         await delay(100 * attempt);
@@ -1005,7 +1048,9 @@ const gip = async ({
         }
       }
 
-      const ipResults = counts.map(([ip, count]) => `${ip} (${count})`).join(", ");
+      const ipResults = counts
+        .map(([ip, count]) => `${ip} (${count})`)
+        .join(", ");
 
       let structuredError;
       if (ipResults) {
