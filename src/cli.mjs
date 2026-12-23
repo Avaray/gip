@@ -31,11 +31,99 @@ Options:
   --cache-file <path>           Cache file path (implies --cache)
   --cache-ttl <ms>              How long a cached result stays usable (default: 86400000)
   --version, -v                 Print version and exit
+  --completion <shell>          Print a bash/zsh/fish completion script and exit
   --help, -h                    Print this help and exit
 
 Exit codes: 0 on success, 1 on usage errors and runtime failures.
 `);
 }
+
+const COMPLETION_FLAGS =
+  "--ensure --type --timeout --services --only-custom-services --exclude " +
+  "--no-cache --nocache --json --verbose --diagnose --both --concurrency " +
+  "--retries --detect-cgnat --cache --cache-file --cache-ttl --completion " +
+  "--version --help -e -t -s -n -v -h";
+
+const COMPLETION_SCRIPTS = {
+  bash: `# bash completion for gip
+_gip() {
+  local cur prev
+  cur="\${COMP_WORDS[COMP_CWORD]}"
+  prev="\${COMP_WORDS[COMP_CWORD-1]}"
+  case "$prev" in
+    --type|-t)
+      COMPREPLY=( $(compgen -W "ipv4 ipv6 automatic" -- "$cur") )
+      return 0 ;;
+    --completion)
+      COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") )
+      return 0 ;;
+    --ensure|-e|--timeout|--concurrency|--retries|--cache-ttl)
+      return 0 ;;
+  esac
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "${COMPLETION_FLAGS}" -- "$cur") )
+  fi
+  return 0
+}
+complete -F _gip -o default gip
+`,
+  zsh: `#compdef gip
+_gip() {
+  _arguments -S \\
+    '-e[Matching responses required]:number:' \\
+    '--ensure=[Matching responses required]:number:' \\
+    '-t[IP version to retrieve]:(ipv4 ipv6 automatic)' \\
+    '--type=[IP version to retrieve]:(ipv4 ipv6 automatic)' \\
+    '--timeout=[Global timeout in milliseconds]:milliseconds:' \\
+    '-s[Add service URLs]:url:' \\
+    '--services=[Add service URLs]:url:' \\
+    '--only-custom-services[Use only the services passed via --services]' \\
+    '--exclude=[Drop services by domain]:domain:' \\
+    '-n[Append a cache-busting parameter]' \\
+    '--no-cache[Append a cache-busting parameter]' \\
+    '--nocache[Append a cache-busting parameter]' \\
+    '--json[Machine-readable JSON output]' \\
+    '--verbose[Show technical error details]' \\
+    '--diagnose[Report every source, then exit]' \\
+    '--both[Print both IPv4 and IPv6 results]' \\
+    '--concurrency=[Max sources queried at once]:number:' \\
+    '--retries=[Retry each failing source]:number:' \\
+    '--detect-cgnat[Ask the router for its WAN address]' \\
+    '--cache[Remember the last result on disk]' \\
+    '--cache-file=[Cache file path]:file:_files' \\
+    '--cache-ttl=[Cache TTL in milliseconds]:milliseconds:' \\
+    '--completion=[Print completion script for shell]:(bash zsh fish)' \\
+    '-v[Print version]' \\
+    '--version[Print version]' \\
+    '-h[Print usage]' \\
+    '--help[Print usage]'
+}
+_gip "$@"
+`,
+  fish: `# fish completion for gip
+complete -c gip -s e -l ensure -r -d "Matching responses required"
+complete -c gip -s t -l type -r -a "ipv4 ipv6 automatic" -d "IP version to retrieve"
+complete -c gip -l timeout -r -d "Global timeout in milliseconds"
+complete -c gip -s s -l services -r -d "Add service URLs"
+complete -c gip -l only-custom-services -f -d "Use only the services passed via --services"
+complete -c gip -l exclude -r -d "Drop services by domain"
+complete -c gip -s n -l no-cache -f -d "Append a cache-busting parameter"
+complete -c gip -l nocache -f -d "Append a cache-busting parameter"
+complete -c gip -l json -f -d "Machine-readable JSON output"
+complete -c gip -l verbose -f -d "Show technical error details"
+complete -c gip -l diagnose -f -d "Report every source, then exit"
+complete -c gip -l both -f -d "Print both IPv4 and IPv6 results"
+complete -c gip -l concurrency -r -d "Max sources queried at once"
+complete -c gip -l retries -r -d "Retry each failing source"
+complete -c gip -l detect-cgnat -f -d "Ask the router for its WAN address"
+complete -c gip -l cache -f -d "Remember the last result on disk"
+complete -c gip -l cache-file -r -d "Cache file path"
+complete -c gip -l cache-ttl -r -d "Cache TTL in milliseconds"
+complete -c gip -l completion -r -a "bash zsh fish" -d "Print completion script for shell"
+complete -c gip -s v -l version -f -d "Print version"
+complete -c gip -s h -l help -f -d "Print usage"
+`,
+};
 
 function fail(message) {
   if (jsonMode) {
@@ -152,6 +240,18 @@ function parseArguments(args) {
       args[i] === "-n"
     ) {
       options.noCache = true;
+    } else if (args[i] === "--completion") {
+      if (i + 1 >= args.length) {
+        fail("--completion requires a value (bash, zsh or fish)");
+      }
+      const shell = args[++i].toLowerCase();
+      if (!Object.hasOwn(COMPLETION_SCRIPTS, shell)) {
+        fail(
+          `Invalid value for --completion: '${args[i]}'. Expected bash, zsh or fish.`,
+        );
+      }
+      process.stdout.write(COMPLETION_SCRIPTS[shell]);
+      process.exit(0);
     } else if (args[i] === "--version" || args[i] === "-v") {
       console.log(packageJson.version);
       process.exit(0);

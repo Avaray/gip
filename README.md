@@ -146,6 +146,7 @@ gip --help
 | `--cache-file`                  | —           | Cache file path (implies `--cache`)                      |
 | `--cache-ttl`                   | `86400000`  | How long a cached result stays usable, ms                |
 | `--version`, `-v`               | —           | Print version and exit                                   |
+| `--completion`                  | —           | Print bash/zsh/fish completion script and exit           |
 | `--help`, `-h`                  | —           | Print usage and exit                                     |
 
 ## [CLI](https://en.wikipedia.org/wiki/Command-line_interface) usage without installation

@@ -311,6 +311,34 @@ describe("gip CLI arguments", () => {
     }
   }, 10000);
 
+  test("--completion prints a completion script for each shell", () => {
+    const bash = runCli(["--completion", "bash"]);
+    expect(bash.status).toBe(0);
+    expect(bash.stdout).toContain("complete -F _gip");
+    expect(bash.stdout).toContain("--diagnose");
+
+    const zsh = runCli(["--completion", "zsh"]);
+    expect(zsh.status).toBe(0);
+    expect(zsh.stdout).toContain("#compdef gip");
+    expect(zsh.stdout).toContain("--type=");
+
+    const fish = runCli(["--completion", "fish"]);
+    expect(fish.status).toBe(0);
+    expect(fish.stdout).toContain("complete -c gip -l diagnose");
+  });
+
+  test("--completion with an unknown shell exits 1", () => {
+    const res = runCli(["--completion", "tcsh"]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("--completion");
+  });
+
+  test("--completion without a value exits 1", () => {
+    const res = runCli(["--completion"]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("--completion requires a value");
+  });
+
   test("--only-custom-services without --services exits 1", () => {
     const res = runCli(["--only-custom-services"]);
     expect(res.status).toBe(1);

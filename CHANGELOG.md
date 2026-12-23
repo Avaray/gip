@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `concurrency`, `retries` and `signal` options (with `--concurrency` and `--retries` CLI flags).
 - Persistent disk cache (`cache`, `cacheTtl`; `--cache`, `--cache-file`, `--cache-ttl`) used as a fallback when every source fails.
 - CGNAT detection via the router's UPnP WAN address (`detectCgnat`, `--detect-cgnat`).
+- Shell completion scripts via `--completion <bash|zsh|fish>`.
 
 ### Changed
 
