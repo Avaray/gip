@@ -54,5 +54,5 @@
     "url": "git+https://github.com/Avaray/gip.git"
   },
   "types": "src/module.d.ts",
-  "version": "4.4.0"
+  "version": "4.4.1"
 }
