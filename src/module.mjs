@@ -2,6 +2,9 @@ import http from "node:http";
 import https from "node:https";
 import dns from "node:dns";
 import os from "node:os";
+import fs from "node:fs/promises";
+import path from "node:path";
+import process from "node:process";
 import services from "./services.mjs";
 import { IPv4_regex, IPv6_regex } from "./ip-regex.mjs";
 
@@ -529,6 +532,72 @@ const getRouterWanIp = async ({ timeoutMs = 4000, signal = null } = {}) => {
   return ip;
 };
 
+const DEFAULT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+const resolveCacheSettings = (cache, cacheTtl) => {
+  let ttlMs = cacheTtl ?? DEFAULT_CACHE_TTL_MS;
+  let filePath = null;
+  if (cache === true || cache == null || cache === false) {
+    // defaults below
+  } else if (typeof cache === "string") {
+    filePath = cache;
+  } else if (typeof cache === "object") {
+    filePath = cache.path ?? null;
+    if (cache.ttlMs != null) ttlMs = cache.ttlMs;
+  } else {
+    throw makeGipError(
+      "ERR_GIP_INVALID_CACHE",
+      "Invalid cache option: expected a boolean, a file path, or { path, ttlMs }.",
+      {},
+    );
+  }
+  if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+    throw makeGipError(
+      "ERR_GIP_INVALID_CACHE_TTL",
+      `Invalid cache TTL: ${ttlMs}. Expected a positive finite number of milliseconds.`,
+      { ttlMs },
+    );
+  }
+  if (!filePath) {
+    const base =
+      process.env.XDG_CACHE_HOME?.trim() || path.join(os.homedir(), ".cache");
+    filePath = path.join(base, "gip", "last-ip.json");
+  }
+  return { path: filePath, ttlMs };
+};
+
+const writeDiskCache = async (settings, ip) => {
+  try {
+    await fs.mkdir(path.dirname(settings.path), { recursive: true });
+    await fs.writeFile(
+      settings.path,
+      JSON.stringify({ ip, type: IPv6_regex.test(ip) ? "ipv6" : "ipv4", ts: Date.now() }),
+    );
+  } catch {
+    // Cache writes must never break resolution.
+  }
+};
+
+const readDiskCache = async (settings) => {
+  try {
+    const data = JSON.parse(await fs.readFile(settings.path, "utf8"));
+    if (!data || typeof data.ip !== "string" || typeof data.ts !== "number") {
+      return null;
+    }
+    if (!IPv4_regex.test(data.ip) && !IPv6_regex.test(data.ip)) return null;
+    const ageMs = Date.now() - data.ts;
+    if (ageMs < 0 || ageMs > settings.ttlMs) return null;
+    return {
+      ip: data.ip,
+      type: IPv6_regex.test(data.ip) ? "ipv6" : "ipv4",
+      ts: data.ts,
+      ageMs,
+    };
+  } catch {
+    return null;
+  }
+};
+
 // A source produces a candidate IP string (or rejects). HTTP echo services
 // are one kind; DNS/STUN/local sources are added behind the same shape so
 // the voting logic in gip() does not care how an answer was obtained.
@@ -569,6 +638,8 @@ const gip = async ({
   retries = 0,
   signal = null,
   detectCgnat = false,
+  cache = false,
+  cacheTtl = null,
 } = {}) => {
   if (!Number.isInteger(ensure) || ensure < 1) {
     throw makeGipError(
@@ -610,6 +681,11 @@ const gip = async ({
   }
   if (signal?.aborted) {
     throw makeGipError("ERR_GIP_ABORTED", "Operation aborted before it started", {});
+  }
+  const diskCache = cache && !noCache ? resolveCacheSettings(cache, cacheTtl) : null;
+  if (!diskCache && cacheTtl != null && !noCache) {
+    // Validate a standalone cacheTtl even when caching itself is off.
+    resolveCacheSettings(true, cacheTtl);
   }
 
   const formattedCustomServices = customServices.map((s) => {
@@ -733,6 +809,7 @@ const gip = async ({
       )
     : null;
   let cgnatInfo = null;
+  let cachedInfo = null;
 
   const controller = new AbortController();
   const internalSignal = controller.signal;
@@ -787,6 +864,7 @@ const gip = async ({
       durationMs: Date.now() - startedAt,
     };
     if (detectCgnat) result.cgnat = cgnatInfo;
+    if (cachedInfo) result.cached = cachedInfo;
     return result;
   };
 
@@ -870,6 +948,7 @@ const gip = async ({
       cleanupExternal();
       controller.abort(); // Stop further requests
       if (detailed && cgnatPromise) cgnatInfo = await cgnatPromise;
+      if (diskCache) await writeDiskCache(diskCache, ip);
       resolve(detailed ? buildDetailed(ip) : ip); // Resolve immediately!
     };
 
@@ -901,7 +980,27 @@ const gip = async ({
           return;
         }
         if (winner && ipCounts.get(winner) >= ensure) {
+          if (diskCache) await writeDiskCache(diskCache, winner);
           resolve(winner);
+          return;
+        }
+      }
+
+      if (diskCache && !(collectAll && detailed)) {
+        const cached = await readDiskCache(diskCache);
+        if (cached) {
+          cachedInfo = cached;
+          ipCounts.set(cached.ip, (ipCounts.get(cached.ip) || 0) + 1);
+          sourceResults.push({
+            source: "cache",
+            kind: "cache",
+            family: cached.type === "ipv6" ? 6 : 4,
+            ip: cached.ip,
+            error: null,
+            latencyMs: 0,
+            attempts: 0,
+          });
+          resolve(detailed ? buildDetailed(cached.ip) : cached.ip);
           return;
         }
       }

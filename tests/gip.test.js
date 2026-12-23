@@ -7,6 +7,9 @@ import {
   beforeEach,
 } from "bun:test";
 import http from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import gip, { services as exportedServices } from "../src/module.mjs";
 import defaultServices from "../src/services.mjs";
 
@@ -421,6 +424,82 @@ describe("gip module", () => {
     expect(events.length).toBeGreaterThanOrEqual(1);
     expect(events[0].url).toContain("/broken");
     expect(events[0].error).toBeInstanceOf(Error);
+  });
+
+  test("disk cache stores a success and falls back to it on failure", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "gip-cache-"));
+    const cacheFile = path.join(dir, "last.json");
+    try {
+      const ip = await gip({
+        services: [getUrl("/ipv4")],
+        onlyCustomServices: true,
+        ensure: 1,
+        type: "ipv4",
+        timeout: 3000,
+        verbose: false,
+        cache: cacheFile,
+      });
+      expect(ip).toBe("5.5.5.5");
+      const saved = JSON.parse(await fs.readFile(cacheFile, "utf8"));
+      expect(saved.ip).toBe("5.5.5.5");
+      expect(saved.type).toBe("ipv4");
+      expect(typeof saved.ts).toBe("number");
+
+      const fallback = await gip({
+        services: ["http://127.0.0.1:9/ip"],
+        onlyCustomServices: true,
+        ensure: 1,
+        type: "ipv4",
+        timeout: 1500,
+        verbose: false,
+        cache: cacheFile,
+        detailed: true,
+      });
+      expect(fallback.ip).toBe("5.5.5.5");
+      expect(fallback.cached.ip).toBe("5.5.5.5");
+      expect(fallback.sources.at(-1).kind).toBe("cache");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("stale disk cache entries are not used", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "gip-cache-"));
+    const cacheFile = path.join(dir, "last.json");
+    try {
+      await fs.writeFile(
+        cacheFile,
+        JSON.stringify({ ip: "5.5.5.5", type: "ipv4", ts: Date.now() - 60000 }),
+      );
+      let caught;
+      try {
+        await gip({
+          services: ["http://127.0.0.1:9/ip"],
+          onlyCustomServices: true,
+          ensure: 1,
+          type: "ipv4",
+          timeout: 1500,
+          verbose: false,
+          cache: cacheFile,
+          cacheTtl: 1000,
+        });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught.code).toBe("ERR_GIP_NO_VALID_IP");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an invalid cache option is rejected", async () => {
+    let caught;
+    try {
+      await gip({ cache: 42, verbose: false });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught.code).toBe("ERR_GIP_INVALID_CACHE");
   });
 
   test("detectCgnat adds a cgnat report to the detailed result", async () => {
