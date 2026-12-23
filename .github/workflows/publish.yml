@@ -110,7 +110,7 @@ jobs:
           deno run --allow-net src/cli.mjs --version
           deno run --allow-net scripts/smoke.mjs
 
-      # 4c. Trim CHANGELOG.md to the header plus the section for the version
+      # 4c. Trim CHANGELOG.md to only the section for the version being published
       # being published. The repo file keeps full history; only this trimmed
       # copy (runner-only, never committed back) goes into the tarball.
       # Fails the release when the version has no CHANGELOG section yet.
@@ -118,14 +118,12 @@ jobs:
         run: |
           LOCAL_VERSION=$(node -p "require('./package.json').version")
           awk -v ver="$LOCAL_VERSION" '
-            BEGIN { inheader = 1 }
             /^## \[/ {
-              inheader = 0
               if (index($0, "## [" ver "]") == 1) { found = 1; print; next }
               if (found) exit
               next
             }
-            { if (inheader || found) print }
+            { if (found) print }
             END { if (!found) exit 1 }
           ' CHANGELOG.md > /tmp/CHANGELOG.trimmed || { echo "No CHANGELOG.md section for version $LOCAL_VERSION; add one before releasing." >&2; exit 1; }
           cp /tmp/CHANGELOG.trimmed CHANGELOG.md
