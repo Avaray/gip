@@ -149,6 +149,16 @@ gip --help
 | `--completion`                  | —           | Print bash/zsh/fish completion script and exit           |
 | `--help`, `-h`                  | —           | Print usage and exit                                     |
 
+**Shell completion**
+
+`gip --completion <bash|zsh|fish>` prints a completion script; the program never modifies your shell configuration itself. Save the output where your shell loads completions from (the command must be installed as `gip` on your `PATH`):
+
+- **bash**: append it to `~/.bashrc` (`gip --completion bash >> ~/.bashrc`), or save it as `~/.local/share/bash-completion/completions/gip` if you use the `bash-completion` package.
+- **zsh**: save it as `_gip` in a directory on `$fpath` (e.g. `mkdir -p ~/.zsh/completions && gip --completion zsh > ~/.zsh/completions/_gip`), making sure that directory is added to `fpath` before `compinit` runs.
+- **fish**: save it as `~/.config/fish/completions/gip.fish`.
+
+Open a new terminal (or re-source your shell config) afterwards; typing `gip --<Tab>` should then suggest flags.
+
 ## [CLI](https://en.wikipedia.org/wiki/Command-line_interface) usage without installation
 
 ```sh
