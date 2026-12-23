@@ -56,6 +56,9 @@ describe("gip module", () => {
         if (url.pathname === "/ipv6") {
           return new Response("2001:0db8:85a3:0000:0000:8a2e:0370:7334");
         }
+        if (url.pathname === "/ipv6-canonical") {
+          return new Response("2001:db8:85a3::8a2e:370:7334");
+        }
         if (url.pathname === "/ipv6-short") {
           return new Response("::1");
         }
@@ -162,7 +165,24 @@ describe("gip module", () => {
       type: "ipv6",
       timeout: 2000,
     });
-    expect(ip).toBe("2001:0db8:85a3:0000:0000:8a2e:0370:7334");
+    // The fixture answers in expanded form; the result is canonicalized.
+    expect(ip).toBe("2001:db8:85a3::8a2e:370:7334");
+  });
+
+  test("expanded and compressed spellings of one IPv6 address vote together", async () => {
+    const result = await gip({
+      services: [getUrl("/ipv6"), getUrl("/ipv6-canonical")],
+      onlyCustomServices: true,
+      ensure: 2,
+      type: "ipv6",
+      timeout: 3000,
+      verbose: false,
+      detailed: true,
+    });
+    expect(result.ip).toBe("2001:db8:85a3::8a2e:370:7334");
+    expect(result.votes).toEqual([
+      { ip: "2001:db8:85a3::8a2e:370:7334", count: 2 },
+    ]);
   });
 
   test("should ignore IPv4 address when type is ipv6", async () => {

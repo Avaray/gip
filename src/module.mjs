@@ -5,6 +5,7 @@ import os from "node:os";
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { setMaxListeners } from "node:events";
 import services from "./services.mjs";
 import { IPv4_regex, IPv6_regex } from "./ip-regex.mjs";
 
@@ -217,6 +218,62 @@ const dnsEchoIP = (family, options = {}) =>
       done(resolve, addresses[0]);
     });
   });
+
+// Canonical compressed form (RFC 5952 style): services and the STUN
+// decoder may describe the same IPv6 address with different amounts of
+// leading zeros or without :: compression, and those spellings must not
+// split the vote. IPv4 answers pass through untouched.
+const compressIPv6 = (ip) => {
+  try {
+    let text = ip.toLowerCase();
+    const v4Tail = text.match(/(\d+\.\d+\.\d+\.\d+)$/);
+    if (v4Tail) {
+      const octets = v4Tail[1].split(".").map(Number);
+      if (octets.some((o) => o > 255)) return ip;
+      const high = ((octets[0] << 8) | octets[1]).toString(16);
+      const low = ((octets[2] << 8) | octets[3]).toString(16);
+      text = text.slice(0, text.length - v4Tail[1].length) + `${high}:${low}`;
+    }
+    const parts = text.split("::");
+    if (parts.length > 2) return ip;
+    const leftGroups = parts[0] ? parts[0].split(":") : [];
+    const rightGroups = parts[1] ? parts[1].split(":") : [];
+    if (leftGroups.length + rightGroups.length > 8) return ip;
+    const groups = [
+      ...leftGroups,
+      ...Array(8 - leftGroups.length - rightGroups.length).fill("0"),
+      ...rightGroups,
+    ].map((g) => parseInt(g || "0", 16));
+    if (groups.length !== 8 || groups.some((g) => Number.isNaN(g))) return ip;
+
+    let bestStart = -1;
+    let bestLen = 0;
+    let curStart = -1;
+    let curLen = 0;
+    groups.forEach((g, i) => {
+      if (g === 0) {
+        if (curStart < 0) {
+          curStart = i;
+          curLen = 1;
+        } else {
+          curLen++;
+        }
+        if (curLen > bestLen) {
+          bestLen = curLen;
+          bestStart = curStart;
+        }
+      } else {
+        curStart = -1;
+        curLen = 0;
+      }
+    });
+    const hex = groups.map((g) => g.toString(16));
+    if (bestLen < 2) return hex.join(":");
+    return `${hex.slice(0, bestStart).join(":")}::${hex.slice(bestStart + bestLen).join(":")}`;
+  } catch {
+    return ip;
+  }
+};
 
 const formatIPv6Bytes = (bytes) =>
   Array.from({ length: 8 }, (_, i) =>
@@ -851,6 +908,11 @@ const gip = async ({
 
   const controller = new AbortController();
   const internalSignal = controller.signal;
+  try {
+    // Every source attaches one abort listener to the shared signal;
+    // with ~120 sources Node's default listener cap would warn.
+    setMaxListeners(0, internalSignal);
+  } catch {}
 
   // An external AbortSignal cancels the whole operation; the internal
   // controller also fires on the global timeout and on early success.
@@ -936,8 +998,11 @@ const gip = async ({
 
         sourceResults[index].latencyMs = Date.now() - started;
         if (isValid) {
-          sourceResults[index].ip = trimmedIP;
-          return trimmedIP;
+          const votedIP = IPv6_regex.test(trimmedIP)
+            ? compressIPv6(trimmedIP)
+            : trimmedIP;
+          sourceResults[index].ip = votedIP;
+          return votedIP;
         }
         sourceResults[index].error = "Invalid IP address in response";
         return null;
