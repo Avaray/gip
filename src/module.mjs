@@ -1,5 +1,7 @@
 import http from "node:http";
 import https from "node:https";
+import dns from "node:dns";
+import os from "node:os";
 import services from "./services.mjs";
 import { IPv4_regex, IPv6_regex } from "./ip-regex.mjs";
 
@@ -166,6 +168,163 @@ const normalizeExcludeDomain = (entry) => {
   return host.replace(/^\.+|\.+$/g, "");
 };
 
+// DNS echo: OpenDNS answers a query for myip.opendns.com with the querier's
+// own public address. Works over the DNS resolver path, independent of HTTP.
+const dnsEchoIP = (family, options = {}) =>
+  new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      fn(val);
+    };
+    let resolver;
+    try {
+      resolver = new dns.Resolver({
+        timeout: options.timeout ? Math.min(options.timeout, 5000) : 5000,
+        tries: 2,
+      });
+      resolver.setServers(
+        family === 6
+          ? ["2620:119:35::35", "2620:119:53::53"]
+          : ["208.67.222.222", "208.67.220.220"],
+      );
+    } catch (e) {
+      return reject(e);
+    }
+    if (options.signal) {
+      if (options.signal.aborted) return done(reject, makeAbortError());
+      options.signal.addEventListener(
+        "abort",
+        () => {
+          try {
+            resolver.cancel?.();
+          } catch {}
+          done(reject, makeAbortError());
+        },
+        { once: true },
+      );
+    }
+    const method = family === 6 ? "resolve6" : "resolve4";
+    resolver[method]("myip.opendns.com", (err, addresses) => {
+      if (err) return done(reject, err);
+      if (!addresses?.length) {
+        return done(reject, new Error("DNS echo returned no addresses"));
+      }
+      done(resolve, addresses[0]);
+    });
+  });
+
+const formatIPv6Bytes = (bytes) =>
+  Array.from({ length: 8 }, (_, i) =>
+    ((bytes[i * 2] << 8) | bytes[i * 2 + 1]).toString(16).padStart(4, "0"),
+  ).join(":");
+
+// STUN binding: the XOR-MAPPED-ADDRESS in the response is the server-
+// reflexive (externally visible) address — the same trick WebRTC uses.
+const stunEchoIP = async (family, options = {}) => {
+  let dgram;
+  try {
+    dgram = await import("node:dgram");
+  } catch {
+    throw new Error("node:dgram is not available in this runtime");
+  }
+  const server = "stun.l.google.com";
+  return new Promise((resolve, reject) => {
+    const socket = dgram.createSocket(family === 6 ? "udp6" : "udp4");
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (options.signal)
+        options.signal.removeEventListener("abort", onAbort);
+      try {
+        socket.close();
+      } catch {}
+    };
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn(val);
+    };
+    const onAbort = () => done(reject, makeAbortError());
+    const timer = setTimeout(
+      () => done(reject, new Error("STUN timeout")),
+      options.timeout ? Math.min(options.timeout, 5000) : 5000,
+    );
+    socket.on("error", (err) => done(reject, err));
+    socket.on("message", (buf) => {
+      try {
+        if (buf.length < 20 || buf.readUInt16BE(0) !== 0x0101) {
+          throw new Error("Invalid STUN response");
+        }
+        const cookie = Buffer.from([0x21, 0x12, 0xa4, 0x42]);
+        const messageLength = buf.readUInt16BE(2);
+        let offset = 20;
+        const end = Math.min(buf.length, 20 + messageLength);
+        while (offset + 4 <= end) {
+          const attrType = buf.readUInt16BE(offset);
+          const attrLength = buf.readUInt16BE(offset + 2);
+          const valueStart = offset + 4;
+          if (attrType === 0x0020) {
+            const fam = buf[valueStart + 1];
+            if (fam === 1 && attrLength >= 8) {
+              const ip = Array.from({ length: 4 }, (_, i) =>
+                (buf[valueStart + 4 + i] ^ cookie[i]).toString(),
+              ).join(".");
+              return done(resolve, ip);
+            }
+            if (fam === 2 && attrLength >= 20) {
+              const mask = Buffer.concat([cookie, buf.subarray(8, 20)]);
+              const bytes = Array.from({ length: 16 }, (_, i) =>
+                buf[valueStart + 4 + i] ^ mask[i],
+              );
+              return done(resolve, formatIPv6Bytes(bytes));
+            }
+          }
+          offset += 4 + Math.ceil(attrLength / 4) * 4;
+        }
+        done(reject, new Error("STUN response without XOR-MAPPED-ADDRESS"));
+      } catch (e) {
+        done(reject, e);
+      }
+    });
+    if (options.signal) {
+      if (options.signal.aborted) return done(reject, makeAbortError());
+      options.signal.addEventListener("abort", onAbort, { once: true });
+    }
+    const transactionId = Buffer.from(
+      globalThis.crypto.getRandomValues(new Uint8Array(12)),
+    );
+    const msg = Buffer.alloc(20);
+    msg.writeUInt16BE(0x0001, 0);
+    msg.writeUInt16BE(0, 2);
+    msg.writeUInt32BE(0x2112a442, 4);
+    transactionId.copy(msg, 8);
+    socket.send(msg, 0, msg.length, 19302, server, (err) => {
+      if (err) done(reject, err);
+    });
+  });
+};
+
+// The first global IPv6 address on a local interface. With IPv6 there is
+// usually no NAT, so this address is also the externally visible one.
+// Link-local (fe80::/10) and unique-local (fc00::/7) addresses are skipped.
+const localIPv6 = () => {
+  for (const ifaces of Object.values(os.networkInterfaces())) {
+    for (const addr of ifaces ?? []) {
+      if (!(addr.family === "IPv6" || addr.family === 6)) continue;
+      if (addr.internal || addr.scopeid) continue;
+      const text = addr.address.toLowerCase();
+      if (/^fe[89ab]/.test(text) || /^f[cd]/.test(text) || text === "::1") {
+        continue;
+      }
+      return addr.address;
+    }
+  }
+  return null;
+};
+
 // A source produces a candidate IP string (or rejects). HTTP echo services
 // are one kind; DNS/STUN/local sources are added behind the same shape so
 // the voting logic in gip() does not care how an answer was obtained.
@@ -173,6 +332,18 @@ const runSource = (task, options) => {
   switch (task.kind) {
     case "http":
       return fetchIP(task.url, options);
+    case "dns":
+      return dnsEchoIP(task.family, options);
+    case "stun":
+      return stunEchoIP(task.family, options);
+    case "local": {
+      const ip = localIPv6();
+      return ip
+        ? Promise.resolve(ip)
+        : Promise.reject(
+            new Error("No global IPv6 address on local interfaces"),
+          );
+    }
     default:
       return Promise.reject(new Error(`Unknown source kind: ${task.kind}`));
   }
@@ -274,6 +445,30 @@ const gip = async ({
     );
   }
 
+  // Non-HTTP built-in sources ride along with the built-in HTTP lists:
+  // DNS echo and STUN for each requested family, plus the local IPv6
+  // address. They are tied to a non-empty list so that emptying the
+  // exported lists (as tests do) disables them too.
+  {
+    const extraTasks = [];
+    const wantsV4 = normalizedType === "ipv4" || normalizedType === "automatic";
+    const wantsV6 = normalizedType === "ipv6" || normalizedType === "automatic";
+    if (wantsV4 && services.ipv4.length > 0) {
+      extraTasks.push(
+        { kind: "dns", label: "myip.opendns.com (OpenDNS DNS)", family: 4 },
+        { kind: "stun", label: "stun.l.google.com (STUN)", family: 4 },
+      );
+    }
+    if (wantsV6 && services.ipv6.length > 0) {
+      extraTasks.push(
+        { kind: "dns", label: "myip.opendns.com (OpenDNS DNS)", family: 6 },
+        { kind: "stun", label: "stun.l.google.com (STUN)", family: 6 },
+        { kind: "local", label: "local interface", family: 6 },
+      );
+    }
+    builtinTasks.push(...extraTasks);
+  }
+
   if (onlyCustomServices && formattedCustomServices.length === 0) {
     throw makeGipError(
       "ERR_GIP_NO_CUSTOM_SERVICES",
@@ -292,7 +487,7 @@ const gip = async ({
     ...(onlyCustomServices ? [] : builtinTasks),
     ...customTasks,
   ]) {
-    const key = `${task.family}:${task.url}`;
+    const key = `${task.kind}:${task.family}:${task.label ?? task.url}`;
     if (seen.has(key)) continue;
     seen.add(key);
     tasks.push(task);
@@ -301,6 +496,7 @@ const gip = async ({
   const excludedDomains = exclude.map(normalizeExcludeDomain).filter(Boolean);
   if (excludedDomains.length > 0) {
     tasks = tasks.filter((task) => {
+      if (task.kind !== "http") return true;
       const host = hostOf(task.url);
       return !excludedDomains.some(
         (domain) => host === domain || host.endsWith(`.${domain}`),
@@ -387,6 +583,7 @@ const gip = async ({
           signal: internalSignal,
           family: task.family,
           noCache,
+          timeout,
         });
         const trimmedIP = String(raw).trim();
         let isValid = false;

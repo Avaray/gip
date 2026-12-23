@@ -141,8 +141,10 @@ describe("gip module", () => {
   test("should throw if ensure count exceeds total number of services", async () => {
     defaultServices.ipv4.push(...originalIpv4);
     defaultServices.ipv6.push(...originalIpv6);
+    // Built-in HTTP lists plus the DNS/STUN/local sources (2 for IPv4,
+    // 3 for IPv6) that ride along with them in automatic mode.
     const totalServices =
-      defaultServices.ipv4.length + defaultServices.ipv6.length;
+      defaultServices.ipv4.length + defaultServices.ipv6.length + 5;
     await expect(gip({ ensure: totalServices + 1 })).rejects.toThrow(
       /Maximum ensure count/,
     );
@@ -419,6 +421,27 @@ describe("gip module", () => {
     expect(events.length).toBeGreaterThanOrEqual(1);
     expect(events[0].url).toContain("/broken");
     expect(events[0].error).toBeInstanceOf(Error);
+  });
+
+  test("builtin mode adds DNS, STUN and local IPv6 sources", async () => {
+    defaultServices.ipv4.push("http://127.0.0.1:9/ipv4-dummy");
+    defaultServices.ipv6.push("http://127.0.0.1:9/ipv6-dummy");
+    const result = await gip({
+      services: [getUrl("/ipv4")],
+      ensure: 1,
+      timeout: 2000,
+      verbose: false,
+      detailed: true,
+      collectAll: true,
+      concurrency: 20,
+    });
+    const kinds = result.sources.map((s) => s.kind);
+    expect(kinds).toContain("dns");
+    expect(kinds).toContain("stun");
+    expect(kinds).toContain("local");
+    expect(result.sources.some((s) => s.ip === "5.5.5.5")).toBe(true);
+    const local = result.sources.find((s) => s.kind === "local");
+    expect(local.family).toBe(6);
   });
 
   // --- Named services export ---
