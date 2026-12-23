@@ -13,6 +13,21 @@ let baseUrl;
 
 beforeAll(async () => {
   server = http.createServer((req, res) => {
+    if (req.url.startsWith("/error")) {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("boom");
+      return;
+    }
+    if (req.url.startsWith("/slow")) {
+      const timer = setTimeout(() => {
+        if (!res.destroyed) {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end("203.0.113.7\n");
+        }
+      }, 2400);
+      req.on("close", () => clearTimeout(timer));
+      return;
+    }
     res.writeHead(200, { "content-type": "text/plain" });
     res.end(
       req.url.startsWith("/other")
@@ -27,6 +42,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  server.closeAllConnections?.();
   server.close();
 });
 
@@ -123,6 +139,41 @@ describe("gip CLI arguments", () => {
     ]);
     expect(res.status).toBe(0);
     expect(JSON.parse(res.stdout)).toEqual({ ip: "203.0.113.7", type: "ipv4" });
+  }, 10000);
+
+  test("exits promptly after success even with a source in retry backoff", async () => {
+    // /error fails instantly and cycles through backoffs of 100..700ms;
+    // /slow answers at ~2.4s, landing inside the 700ms backoff. The CLI
+    // must exit right after printing, not wait out the backoff timer.
+    const res = await new Promise((resolve, reject) => {
+      const child = spawn("node", [
+        cliPath,
+        "--only-custom-services",
+        "--services",
+        `${baseUrl}/error`,
+        `${baseUrl}/slow`,
+        "--ensure",
+        "1",
+        "--timeout",
+        "30000",
+        "--retries",
+        "7",
+      ]);
+      let stdout = "";
+      let outAt = null;
+      child.stdout.on("data", (chunk) => {
+        if (outAt === null) outAt = Date.now();
+        stdout += chunk;
+      });
+      child.stderr.on("data", () => {});
+      child.on("error", reject);
+      child.on("close", (status) =>
+        resolve({ status, stdout, outAt, closedAt: Date.now() }),
+      );
+    });
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain("203.0.113.7");
+    expect(res.closedAt - res.outAt).toBeLessThan(150);
   }, 10000);
 
   test("--json runtime error prints a JSON object with code to stderr", () => {

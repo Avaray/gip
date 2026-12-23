@@ -968,8 +968,22 @@ const gip = async ({
     return result;
   };
 
+  // Backoff between retries must wake up on abort: after an early success
+  // the shared signal fires, and a plain timer would keep a short-lived
+  // process (the CLI) alive until the backoff elapses for nothing.
   const delay = (ms) =>
-    new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
+    new Promise((resolveDelay) => {
+      if (internalSignal.aborted) return resolveDelay();
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolveDelay();
+      };
+      const timer = setTimeout(() => {
+        internalSignal.removeEventListener("abort", onAbort);
+        resolveDelay();
+      }, ms);
+      internalSignal.addEventListener("abort", onAbort, { once: true });
+    });
 
   const runTask = async (task, index) => {
     const started = Date.now();
@@ -1016,6 +1030,10 @@ const gip = async ({
           break;
         }
         await delay(100 * attempt);
+        if (internalSignal.aborted) {
+          lastError = makeAbortError();
+          break;
+        }
       }
     }
 
