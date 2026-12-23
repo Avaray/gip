@@ -10,7 +10,7 @@ Instructions for AI coding agents working in this repository. Human docs live in
 
 - `src/module.mjs` — the API. Default export `gip(options)`; also named-export `services`.
 - `src/cli.mjs` — CLI (also the npm `bin`). Shell polyglot shebang picks Node, then Bun, then Deno (`deno run --allow-net`).
-- `src/services.mjs` — built-in IPv4/IPv6 service URL lists, kept sorted, no duplicates.
+- `src/services.mjs` — built-in IPv4/IPv6 HTTP service URL lists, kept sorted, no duplicates. Non-HTTP built-in sources (OpenDNS DNS echo, Google STUN, local IPv6) are constructed in `module.mjs` and ride along with these lists.
 - `src/ip-regex.mjs` — shared IPv4/IPv6 validators used by the module and diagnostics.
 - `src/module.d.ts` — TypeScript types; `Options` and `services` are exported.
 - `scripts/smoke.mjs` — loopback smoke test runnable under Node and Deno in CI.

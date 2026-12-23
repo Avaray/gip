@@ -21,9 +21,9 @@ const ip = await gip();
 const ipv6 = await gip({ type: "ipv6", ensure: 2, timeout: 5000 });
 ```
 
-Options: `services` (custom URLs, merged with built-ins by default), `onlyCustomServices` (use only your own), `exclude` (drop services by domain, subdomains included), `ensure` (agreeing answers required, default 3), `timeout` (ms, default 10000), `type` (`"ipv4" | "ipv6" | "automatic"`), `noCache`, `verbose`, `onError` (per-service failure callback).
+Options: `services` (custom URLs, merged with built-ins by default), `onlyCustomServices` (use only your own), `exclude` (drop services by domain, subdomains included), `ensure` (agreeing answers required, default 3), `timeout` (ms, default 10000), `type` (`"ipv4" | "ipv6" | "automatic"`), `noCache`, `verbose`, `onError` (per-service failure callback), `detailed`/`collectAll` (result object and full report), `concurrency`, `retries`, `signal` (AbortSignal), `detectCgnat` (router UPnP WAN classification), `cache`/`cacheTtl` (persistent disk fallback). Built-in sources include DNS echo (OpenDNS), STUN and local-interface IPv6 alongside the HTTP lists.
 
-CLI: `gip [--ensure N] [--type ipv4|ipv6|automatic] [--timeout MS] [--services URL...] [--only-custom-services] [--exclude DOMAIN...] [--no-cache] [--json]`. With `--json`, success prints `{"ip":"...","type":"ipv4"}` to stdout and errors print a JSON object with `error` and `code` fields to stderr. Exit codes: 0 on success, 1 on any failure.
+CLI: `gip [--ensure N] [--type ipv4|ipv6|automatic] [--timeout MS] [--services URL...] [--only-custom-services] [--exclude DOMAIN...] [--no-cache] [--json] [--verbose] [--diagnose] [--both] [--concurrency N] [--retries N] [--detect-cgnat] [--cache [--cache-file PATH] [--cache-ttl MS]]`. With `--json`, success prints `{"ip":"...","type":"ipv4"}` to stdout and errors print a JSON object with `error` and `code` fields to stderr. Exit codes: 0 on success, 1 on any failure.
 
 ## Errors
 

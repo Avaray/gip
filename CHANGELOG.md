@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- DNS echo (OpenDNS), STUN and local-interface IPv6 sources vote alongside the HTTP echo services.
+- Detailed results (`detailed`, `collectAll`) in the module and `--diagnose` / `--both` modes in the CLI.
+- `concurrency`, `retries` and `signal` options (with `--concurrency` and `--retries` CLI flags).
+- Persistent disk cache (`cache`, `cacheTtl`; `--cache`, `--cache-file`, `--cache-ttl`) used as a fallback when every source fails.
+- CGNAT detection via the router's UPnP WAN address (`detectCgnat`, `--detect-cgnat`).
+
 ### Changed
+
 - The changelog shipped in the NPM tarball now contains only the released version's section, without the changelog preamble.
 
 ## [4.3.0] - 2026-12-22

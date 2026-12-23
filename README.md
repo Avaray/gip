@@ -56,17 +56,25 @@ try {
 
 **Module options**
 
-| Option               | Type                              | Default          | Description                   |
-| -------------------- | --------------------------------- | ---------------- | ----------------------------- |
-| `services`           | `string[]`                        | built-ins merged | Custom echo-service URLs      |
-| `onlyCustomServices` | `boolean`                         | `false`          | Use only `services`           |
-| `exclude`            | `string[]`                        | —                | Drop services by domain       |
-| `ensure`             | `number`                          | `3`              | Agreeing answers required     |
-| `timeout`            | `number`                          | `10000`          | Global timeout, ms            |
-| `type`               | `"ipv4" \| "ipv6" \| "automatic"` | `"automatic"`    | Address family to fetch       |
-| `noCache`            | `boolean`                         | `false`          | Cache-busting query parameter |
-| `verbose`            | `boolean`                         | `true`           | Log failed services to stderr |
-| `onError`            | `function`                        | —                | Per-service failure callback  |
+| Option               | Type                              | Default           | Description                                                                                                                                    |
+| -------------------- | --------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services`           | `string[]`                        | built-ins merged  | Custom echo-service URLs                                                                                                                       |
+| `onlyCustomServices` | `boolean`                         | `false`           | Use only `services`                                                                                                                            |
+| `exclude`            | `string[]`                        | —                 | Drop services by domain                                                                                                                        |
+| `ensure`             | `number`                          | `3`               | Agreeing answers required                                                                                                                      |
+| `timeout`            | `number`                          | `10000`           | Global timeout, ms                                                                                                                             |
+| `type`               | `"ipv4" \| "ipv6" \| "automatic"` | `"automatic"`     | Address family to fetch                                                                                                                        |
+| `noCache`            | `boolean`                         | `false`           | Cache-busting query parameter                                                                                                                  |
+| `verbose`            | `boolean`                         | `true`            | Log failed services to stderr                                                                                                                  |
+| `onError`            | `function`                        | —                 | Per-service failure callback                                                                                                                   |
+| `detailed`           | `boolean`                         | `false`           | Return `{ ip, votes, sources }` instead of a string                                                                                            |
+| `collectAll`         | `boolean`                         | `false`           | Wait for every source (report mode with `detailed`)                                                                                            |
+| `concurrency`        | `number`                          | `null` (no limit) | Max sources queried at once                                                                                                                    |
+| `retries`            | `number`                          | `0`               | Retry each failing source                                                                                                                      |
+| `signal`             | `AbortSignal`                     | —                 | Cancel the whole operation                                                                                                                     |
+| `detectCgnat`        | `boolean`                         | `false`           | Router (UPnP) WAN address + CGNAT classification in detailed results                                                                           |
+| `cache`              | `boolean \| string \| object`     | `false`           | Persist last success on disk; fall back to it on failure (`true` = default file in `~/.cache/gip/`, string = path, object = `{ path, ttlMs }`) |
+| `cacheTtl`           | `number`                          | `86400000`        | How long a cached result stays usable, ms                                                                                                      |
 
 ## [CLI](https://en.wikipedia.org/wiki/Command-line_interface) installation
 
@@ -105,25 +113,40 @@ gip --services "https://ifconfig.me/ip" --only-custom-services
 gip --exclude "icanhazip.com"
 # skip every service on that domain (and its subdomains)
 
+gip --both
+# IPv4: 133.74.20.69
+# IPv6: 2001:0db8:85a3:0000:0000:8a2e:0370:7334
+
+gip --diagnose
+# per-source report: who answered what, how fast, who failed
+
 gip --help
 # show all available flags
 ```
 
 **CLI options**
 
-| Flag                            | Default     | Description                    |
-| ------------------------------- | ----------- | ------------------------------ |
-| `--ensure`, `-e`                | `3`         | Agreeing answers required      |
-| `--type`, `-t`                  | `automatic` | `ipv4`, `ipv6`, or `automatic` |
-| `--timeout`                     | `10000`     | Global timeout, ms             |
-| `--services`, `-s`              | —           | Add service URLs               |
-| `--only-custom-services`        | off         | Use only `--services`          |
-| `--exclude`                     | —           | Drop services by domain        |
-| `--no-cache`, `--nocache`, `-n` | off         | Cache-busting query parameter  |
-| `--json`                        | off         | JSON output, errors on stderr  |
-| `--verbose`                     | off         | Show technical error details   |
-| `--version`, `-v`               | —           | Print version and exit         |
-| `--help`, `-h`                  | —           | Print usage and exit           |
+| Flag                            | Default     | Description                                              |
+| ------------------------------- | ----------- | -------------------------------------------------------- |
+| `--ensure`, `-e`                | `3`         | Agreeing answers required                                |
+| `--type`, `-t`                  | `automatic` | `ipv4`, `ipv6`, or `automatic`                           |
+| `--timeout`                     | `10000`     | Global timeout, ms                                       |
+| `--services`, `-s`              | —           | Add service URLs                                         |
+| `--only-custom-services`        | off         | Use only `--services`                                    |
+| `--exclude`                     | —           | Drop services by domain                                  |
+| `--no-cache`, `--nocache`, `-n` | off         | Cache-busting query parameter                            |
+| `--json`                        | off         | JSON output, errors on stderr                            |
+| `--verbose`                     | off         | Show technical error details                             |
+| `--diagnose`                    | off         | Report every source, then exit                           |
+| `--both`                        | off         | Print IPv4 and IPv6 results labelled                     |
+| `--concurrency`                 | —           | Max sources queried at once                              |
+| `--retries`                     | `0`         | Retry each failing source                                |
+| `--detect-cgnat`                | off         | Router WAN/CGNAT info (with `--verbose` or `--diagnose`) |
+| `--cache`                       | off         | Remember last result on disk, fall back to it            |
+| `--cache-file`                  | —           | Cache file path (implies `--cache`)                      |
+| `--cache-ttl`                   | `86400000`  | How long a cached result stays usable, ms                |
+| `--version`, `-v`               | —           | Print version and exit                                   |
+| `--help`, `-h`                  | —           | Print usage and exit                                     |
 
 ## [CLI](https://en.wikipedia.org/wiki/Command-line_interface) usage without installation
 
@@ -151,6 +174,8 @@ deno run --allow-net npm:gip
   [HTTPS](https://en.wikipedia.org/wiki/HTTPS) will be used.
 - IP family enforcement (`family: 4` / `family: 6`) is applied at the DNS-resolution level via `node:http` / `node:https`.
   This means even dual-stack (IPv4 + IPv6) domains are forced to resolve using the correct address family.
+- Built-in sources are not only HTTP echo services: each requested family also includes a DNS echo source (OpenDNS `myip.opendns.com`) and a STUN source (`stun.l.google.com`), and IPv6 additionally reads the global address from the local network interface. They vote in the same consensus as the HTTP services; `--only-custom-services` disables them together with the built-in lists. Under Deno, the DNS and local-interface sources additionally require the `--allow-sys` permission; without it they simply abstain.
+- `detailed: true` (module) and `--diagnose` (CLI) report every source's answer and latency instead of only the winning address. `detectCgnat` / `--detect-cgnat` adds the router WAN classification, and `cache` / `--cache` keeps the last successful result on disk as a fallback when every source fails.
 - Lists of built-in services are located in [services.mjs](https://github.com/Avaray/gip/blob/main/src/services.mjs). If you know any
   reliable services, feel free to contribute.
 
