@@ -143,9 +143,8 @@ deno run --allow-net npm:gip
 
 ## Additional info
 
-- Passing your own services will not prioritize them. You will get the answer from the fastest responding service anyway. Use `--only-custom-services` (module: `onlyCustomServices`) to skip the built-in lists entirely.
+- Passing your own services will not prioritize them. You will get the answer from the fastest responding service anyway. Use `--only-custom-services` (module: `onlyCustomServices`) to skip the built-in lists entirely — this also limits exposure, since by default every call queries dozens of third-party echo services that can see your public address.
 - `--exclude` (module: `exclude`) drops services by domain — an entry matches a service host exactly or as a parent domain, so `--exclude icanhazip.com` also removes its subdomains. This filters services, not returned addresses.
-- Privacy: by default every call queries dozens of third-party echo services, so your public address is visible to each of them. `--only-custom-services` limits that exposure to services you choose.
 - `--json` (CLI) prints machine-readable output: `{"ip":"...","type":"ipv4"}` on stdout on success, and an `{"error":"...","code":"ERR_GIP_..."}` object on stderr on failure. Exit codes are `0` on success and `1` on any failure (see `gip --help`).
 - Module errors are `Error` objects with a stable `code` (`ERR_GIP_*`) and details such as `found`, `errors`, `timeout`, and `ensure` — branch on `code`, not on the message text. Use the `onError` callback to observe per-service failures without console noise, and the named `services` export to inspect the built-in lists.
 - If you pass a service without a specified [protocol](https://en.wikipedia.org/wiki/Hypertext_Transfer_Protocol),
