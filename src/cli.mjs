@@ -22,6 +22,14 @@ Options:
   --no-cache, --nocache, -n     Append a cache-busting parameter to every request
   --json                        Machine-readable JSON output (errors as JSON on stderr)
   --verbose                     Show technical error details on failure
+  --diagnose                    Report every source's answer, speed and failures, then exit
+  --both                        Print both the IPv4 and the IPv6 result (labelled lines)
+  --concurrency <n>             Query at most <n> sources at the same time
+  --retries <n>                 Retry each failing source up to <n> times
+  --detect-cgnat                Ask the router (UPnP) for its WAN address; CGNAT state shown with --verbose
+  --cache                       Remember the result on disk; reuse it when all services fail
+  --cache-file <path>           Cache file path (implies --cache)
+  --cache-ttl <ms>              How long a cached result stays usable (default: 86400000)
   --version, -v                 Print version and exit
   --help, -h                    Print this help and exit
 
@@ -96,6 +104,44 @@ function parseArguments(args) {
         );
       }
       options.timeout = parsed;
+    } else if (args[i] === "--concurrency") {
+      if (i + 1 >= args.length) fail("--concurrency requires a value");
+      const parsed = Number(args[++i]);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        fail(
+          `Invalid value for --concurrency: '${args[i]}'. Expected a positive integer.`,
+        );
+      }
+      options.concurrency = parsed;
+    } else if (args[i] === "--retries") {
+      if (i + 1 >= args.length) fail("--retries requires a value");
+      const parsed = Number(args[++i]);
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        fail(
+          `Invalid value for --retries: '${args[i]}'. Expected a non-negative integer.`,
+        );
+      }
+      options.retries = parsed;
+    } else if (args[i] === "--diagnose") {
+      options.diagnose = true;
+    } else if (args[i] === "--both") {
+      options.both = true;
+    } else if (args[i] === "--detect-cgnat") {
+      options.detectCgnat = true;
+    } else if (args[i] === "--cache") {
+      options.cache = true;
+    } else if (args[i] === "--cache-file") {
+      if (i + 1 >= args.length) fail("--cache-file requires a value");
+      options.cache = args[++i];
+    } else if (args[i] === "--cache-ttl") {
+      if (i + 1 >= args.length) fail("--cache-ttl requires a value");
+      const parsed = Number(args[++i]);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        fail(
+          `Invalid value for --cache-ttl: '${args[i]}'. Expected a positive number of milliseconds.`,
+        );
+      }
+      options.cacheTtl = parsed;
     } else if (args[i] === "--json") {
       options.json = true;
     } else if (args[i] === "--verbose") {
@@ -112,6 +158,13 @@ function parseArguments(args) {
     } else {
       fail(`Unknown argument '${args[i]}'.`);
     }
+  }
+
+  if (options.diagnose && options.both) {
+    fail("--diagnose and --both cannot be combined");
+  }
+  if (options.both && options.type) {
+    fail("--both cannot be combined with --type (it queries both families)");
   }
 
   return options;
@@ -168,24 +221,122 @@ function friendlyErrorLines(error, requestedType) {
   }
 }
 
+function tallySources(sources) {
+  const counts = { ipv4: new Map(), ipv6: new Map() };
+  for (const source of sources) {
+    if (!source.ip) continue;
+    const family = IPv6_regex.test(source.ip) ? "ipv6" : "ipv4";
+    counts[family].set(source.ip, (counts[family].get(source.ip) || 0) + 1);
+  }
+  const top = (family) => {
+    const entries = Array.from(counts[family].entries()).sort(
+      (a, b) => b[1] - a[1],
+    );
+    return entries.length ? { ip: entries[0][0], count: entries[0][1] } : null;
+  };
+  return { ipv4: top("ipv4"), ipv6: top("ipv6") };
+}
+
+function printDiagnose(report) {
+  const tally = tallySources(report.sources);
+  console.log("gip diagnose");
+  for (const family of ["ipv4", "ipv6"]) {
+    const top = tally[family];
+    console.log(
+      `${family.toUpperCase()}: ${top ? `${top.ip} (${top.count} source${top.count === 1 ? "" : "s"})` : "unavailable"}`,
+    );
+  }
+  console.log("");
+  for (const source of report.sources) {
+    const answer = source.ip ?? "FAILED";
+    const detail = source.error ? ` (${source.error.slice(0, 60)})` : "";
+    console.log(
+      `${source.kind.padEnd(6)} ${source.source} -> ${answer}${detail} [${source.latencyMs}ms]`,
+    );
+  }
+  const answered = report.sources.filter((s) => s.ip).length;
+  console.log(`\n${answered}/${report.sources.length} sources answered`);
+  if (report.cgnat) {
+    console.log(
+      `Router WAN: ${report.cgnat.routerIp ?? "unavailable"} (${report.cgnat.kind})`,
+    );
+  }
+  return tally.ipv4 || tally.ipv6 ? 0 : 1;
+}
+
 let cliOptions = {};
 try {
   cliOptions = parseArguments(process.argv.slice(2));
-  const { json, ...gipOptions } = cliOptions;
-  const result = await gip({
+  const { json, diagnose, both, ...gipOptions } = cliOptions;
+  const baseOptions = {
     ...gipOptions,
     timeout: cliOptions.timeout ?? 10000,
     verbose: false,
-  });
-  if (json) {
-    console.log(
-      JSON.stringify({
-        ip: result,
-        type: IPv6_regex.test(result) ? "ipv6" : "ipv4",
-      }),
+  };
+
+  if (diagnose) {
+    const report = await gip({
+      ...baseOptions,
+      detailed: true,
+      collectAll: true,
+    });
+    if (json) {
+      console.log(JSON.stringify(report));
+      const tally = tallySources(report.sources);
+      if (!tally.ipv4 && !tally.ipv6) process.exitCode = 1;
+    } else {
+      process.exitCode = printDiagnose(report);
+    }
+  } else if (both) {
+    const settled = await Promise.allSettled([
+      gip({ ...baseOptions, type: "ipv4", detailed: true }),
+      gip({ ...baseOptions, type: "ipv6", detailed: true }),
+    ]);
+    const ips = settled.map((run) =>
+      run.status === "fulfilled" ? run.value.ip : null,
     );
+    if (json) {
+      console.log(JSON.stringify({ ipv4: ips[0], ipv6: ips[1] }));
+    } else {
+      console.log(`IPv4: ${ips[0] ?? "unavailable"}`);
+      console.log(`IPv6: ${ips[1] ?? "unavailable"}`);
+      settled.forEach((run, index) => {
+        if (run.status === "rejected") {
+          const requestedType = index === 0 ? "ipv4" : "ipv6";
+          for (const line of friendlyErrorLines(run.reason, requestedType)) {
+            console.error(line);
+          }
+        }
+      });
+    }
+    if (settled.some((run) => run.status === "rejected")) {
+      process.exitCode = 1;
+    }
   } else {
-    console.log(result);
+    const result = await gip({ ...baseOptions, detailed: true });
+    if (json) {
+      const payload = { ip: result.ip, type: result.type };
+      if (result.cached) payload.cached = true;
+      console.log(JSON.stringify(payload));
+    } else {
+      console.log(result.ip);
+      if (result.cached) {
+        console.error(
+          `Note: using the cached address saved at ${new Date(result.cached.ts).toISOString()}.`,
+        );
+      }
+      if (cliOptions.verbose && result.cgnat) {
+        if (result.cgnat.kind === "cgnat") {
+          console.error(
+            `Note: your router reports a CGNAT address (${result.cgnat.routerIp}); your public IPv4 address is shared with other customers.`,
+          );
+        } else if (result.cgnat.kind === "private") {
+          console.error(
+            `Note: your router reports a private WAN address (${result.cgnat.routerIp}); you may be behind another NAT.`,
+          );
+        }
+      }
+    }
   }
 } catch (error) {
   if (jsonMode) {

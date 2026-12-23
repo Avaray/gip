@@ -1,6 +1,9 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync, spawn } from "node:child_process";
 import http from "node:http";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const cliPath = fileURLToPath(new URL("../src/cli.mjs", import.meta.url));
@@ -11,7 +14,13 @@ let baseUrl;
 beforeAll(async () => {
   server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/plain" });
-    res.end(req.url.startsWith("/other") ? "198.51.100.9\n" : "203.0.113.7\n");
+    res.end(
+      req.url.startsWith("/other")
+        ? "198.51.100.9\n"
+        : req.url.startsWith("/ip6")
+          ? "2001:db8::1\n"
+          : "203.0.113.7\n",
+    );
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -194,6 +203,112 @@ describe("gip CLI arguments", () => {
     expect(res.stderr).toContain("203.0.113.7 (1)");
     expect(res.stderr).toContain("198.51.100.9 (1)");
     expect(res.stderr).toContain("lower --ensure to 1 or less");
+  }, 10000);
+
+  test("--diagnose --json prints a per-source report", async () => {
+    const res = await runCliAsync([
+      "--diagnose",
+      "--json",
+      "--only-custom-services",
+      "--services",
+      `${baseUrl}/ip`,
+      "--ensure",
+      "1",
+      "--timeout",
+      "8000",
+    ]);
+    expect(res.status).toBe(0);
+    const report = JSON.parse(res.stdout);
+    expect(report.sources).toHaveLength(1);
+    expect(report.sources[0].kind).toBe("http");
+    expect(report.sources[0].ip).toBe("203.0.113.7");
+  }, 10000);
+
+  test("--diagnose prints a human-readable tally", async () => {
+    const res = await runCliAsync([
+      "--diagnose",
+      "--only-custom-services",
+      "--services",
+      `${baseUrl}/ip`,
+      `${baseUrl}/ip6`,
+      "--ensure",
+      "1",
+      "--timeout",
+      "8000",
+    ]);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain("IPV4: 203.0.113.7 (1 source)");
+    expect(res.stdout).toContain("IPV6: 2001:db8::1 (1 source)");
+    expect(res.stdout).toContain("2/2 sources answered");
+  }, 10000);
+
+  test("--both prints labelled IPv4 and IPv6 results", async () => {
+    const res = await runCliAsync([
+      "--both",
+      "--only-custom-services",
+      "--services",
+      `${baseUrl}/ip`,
+      `${baseUrl}/ip6`,
+      "--ensure",
+      "1",
+      "--timeout",
+      "8000",
+    ]);
+    expect(res.status).toBe(0);
+    expect(res.stdout).toContain("IPv4: 203.0.113.7");
+    expect(res.stdout).toContain("IPv6: 2001:db8::1");
+  }, 10000);
+
+  test("--both --json prints both addresses", async () => {
+    const res = await runCliAsync([
+      "--both",
+      "--json",
+      "--only-custom-services",
+      "--services",
+      `${baseUrl}/ip`,
+      `${baseUrl}/ip6`,
+      "--ensure",
+      "1",
+      "--timeout",
+      "8000",
+    ]);
+    expect(res.status).toBe(0);
+    expect(JSON.parse(res.stdout)).toEqual({
+      ipv4: "203.0.113.7",
+      ipv6: "2001:db8::1",
+    });
+  }, 10000);
+
+  test("--concurrency with an invalid value exits 1", () => {
+    const res = runCli(["--concurrency", "0"]);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain("--concurrency");
+  });
+
+  test("--cache-file stores the result on disk", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "gip-cli-cache-"));
+    const cacheFile = path.join(dir, "last.json");
+    try {
+      const res = await runCliAsync([
+        "--json",
+        "--only-custom-services",
+        "--services",
+        `${baseUrl}/ip`,
+        "--ensure",
+        "1",
+        "--type",
+        "ipv4",
+        "--timeout",
+        "8000",
+        "--cache-file",
+        cacheFile,
+      ]);
+      expect(res.status).toBe(0);
+      const saved = JSON.parse(await fs.readFile(cacheFile, "utf8"));
+      expect(saved.ip).toBe("203.0.113.7");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   }, 10000);
 
   test("--only-custom-services without --services exits 1", () => {
